@@ -635,6 +635,14 @@ async function generateAIReply(conversationId: string): Promise<AIReplyOutcome |
     });
   }
 
+  // Nothing new to answer: when the latest kept turn is the bot's own (e.g. a second inbound message
+  // in a burst whose queued run starts after the first reply was saved), skip. Anthropic models reject
+  // a conversation that ends with an assistant turn (no prefill support).
+  if (chatMessages.length === 0 || chatMessages[chatMessages.length - 1].role === 'assistant') {
+    console.log(`[WA] skip AI reply conv=${conversationId}: latest turn is already the bot's`);
+    return null;
+  }
+
   // Jev complexity routing (JEV_MODEL_ROUTING). off → no call; shadow → classify in parallel, log only;
   // on → classify first, then pick the tier / escalate. Any failure → strong model.
   const routingMode = getJevModelRoutingMode();
@@ -757,8 +765,7 @@ async function extractLeadData(conversationId: string) {
         // Find lead with matching phone (last 9 digits)
         const leads = await prisma.$queryRaw<{ id: string; customer_email: string | null }[]>`
           SELECT id, customer_email FROM lead_appointments
-          WHERE deleted_at IS NULL
-          AND RIGHT(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), '-', ''), ' ', ''), 9) = ${phoneLast9}
+          WHERE RIGHT(REPLACE(REPLACE(REPLACE(customer_phone, '+', ''), '-', ''), ' ', ''), 9) = ${phoneLast9}
           ORDER BY created_at DESC
           LIMIT 1
         `;

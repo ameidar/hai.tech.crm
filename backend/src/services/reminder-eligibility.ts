@@ -4,15 +4,17 @@ export const REMINDER_MEETING_STATUS = 'scheduled' as const;
 export const REMINDER_CYCLE_STATUS = 'active' as const;
 
 export function reminderEligibleCycleWhereForDate(
-  meetingDate: Date,
+  _meetingDate: Date,
   extra?: Prisma.CycleWhereInput,
 ): Prisma.CycleWhereInput {
+  // The meeting's own scheduledDate is the source of truth. Cycle start/end dates are not
+  // reliable bounds: they can be computed for a weekly cadence while meetings are bi-weekly,
+  // or go stale when meetings are moved. Bounding by them silently dropped real reminders
+  // (30.11.2026: 60 active cycles' scheduled meetings got no instructor reminders).
   const base: Prisma.CycleWhereInput = {
     status: REMINDER_CYCLE_STATUS,
     deletedAt: null,
     remainingMeetings: { gt: 0 },
-    startDate: { lte: meetingDate },
-    endDate: { gte: meetingDate },
   };
 
   return extra ? { AND: [base, extra] } : base;

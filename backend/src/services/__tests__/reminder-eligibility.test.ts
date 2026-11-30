@@ -7,14 +7,15 @@ import {
 describe('reminder eligibility filters', () => {
   const meetingDate = new Date('2026-06-30T00:00:00.000Z');
 
-  it('requires an active non-deleted cycle with remaining meetings on the meeting date', () => {
-    expect(reminderEligibleCycleWhereForDate(meetingDate)).toEqual({
+  it('requires an active non-deleted cycle with remaining meetings, not bounded by cycle start/end dates', () => {
+    const where = reminderEligibleCycleWhereForDate(meetingDate);
+    expect(where).toEqual({
       status: 'active',
       deletedAt: null,
       remainingMeetings: { gt: 0 },
-      startDate: { lte: meetingDate },
-      endDate: { gte: meetingDate },
     });
+    expect(where).not.toHaveProperty('endDate');
+    expect(where).not.toHaveProperty('startDate');
   });
 
   it('requires a scheduled non-deleted meeting and the eligible cycle filter', () => {

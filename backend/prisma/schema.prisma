@@ -451,6 +451,10 @@ model Instructor {
   ratePrivate     Decimal?  @map("rate_private") @db.Decimal(10, 2)
   ratePreparation Decimal?  @map("rate_preparation") @db.Decimal(10, 2)
   hourlyRate      Decimal?  @map("hourly_rate") @db.Decimal(10, 2) // single hourly rate for operations staff
+  // Travel paid per frontal work day (one per day, not per meeting; online days get none).
+  // Null/0 = no automatic travel. Computed at report/forecast time from the meeting's
+  // current instructor — see services/auto-travel.ts.
+  dailyTravel     Decimal?  @map("daily_travel") @db.Decimal(10, 2)
   employmentType  String    @default("freelancer") @map("employment_type") // freelancer or employee
   isActive        Boolean   @default(true) @map("is_active")
   notes           String?

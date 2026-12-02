@@ -36,6 +36,7 @@ export const createInstructorSchema = z.object({
   rateOnline: moneySchema.optional(),
   ratePrivate: moneySchema.optional(),
   ratePreparation: moneySchema.optional(),
+  dailyTravel: moneySchema.optional(),
   isActive: z.boolean().optional().default(true),
   notes: z.string().optional(),
   // Optional: create associated user
@@ -54,6 +55,7 @@ export const updateInstructorSchema = z.object({
   rateOnline: moneySchema.optional().nullable(),
   ratePrivate: moneySchema.optional().nullable(),
   ratePreparation: moneySchema.optional().nullable(),
+  dailyTravel: moneySchema.optional().nullable(),
   isActive: z.boolean().optional(),
   notes: z.string().optional().nullable(),
   bankName: z.string().optional().nullable(),

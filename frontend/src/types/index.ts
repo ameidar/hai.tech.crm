@@ -267,6 +267,7 @@ export interface Instructor {
   ratePrivate: number;
   ratePreparation: number;
   hourlyRate?: number | null;
+  dailyTravel?: number | string | null; // ₪ per frontal work day (auto travel)
   employmentType: EmploymentType;
   userId?: string;
   isActive: boolean;

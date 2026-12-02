@@ -256,12 +256,16 @@ describe('buildInstructorMonthlyReport — meeting expenses stored with instruct
   });
 });
 
-describe('buildInstructorMonthlyReport — automatic daily travel', () => {
-  const tom = { ...dana, id: 'tom', name: 'תום', dailyTravel: { toString: () => '50.00' } };
+describe('buildInstructorMonthlyReport — automatic cycle travel', () => {
+  const tom = { ...dana, id: 'tom', name: 'תום' };
+  const travelCycle = (overrides: Record<string, unknown> = {}) =>
+    cycle({ instructorId: 'tom', instructorTravelPerDay: { toString: () => '50.00' }, ...overrides });
   const tomMeeting = (overrides: Record<string, unknown>) =>
-    meeting({ instructorId: 'tom', instructor: tom, revenue: 0, ...overrides });
+    meeting({ instructorId: 'tom', instructor: tom, revenue: 0, cycle: travelCycle(), ...overrides });
+  const tomRow = (r: Awaited<ReturnType<typeof buildInstructorMonthlyReport>>) =>
+    r.instructors.find((i) => i.instructorId === 'tom')!;
 
-  it('adds one travel per frontal work day, not per meeting', async () => {
+  it('adds the cycle travel once per work day, not per meeting', async () => {
     setup({
       meetings: [
         tomMeeting({ id: 'a', startTime: t('10:00'), endTime: t('11:00') }),
@@ -269,17 +273,30 @@ describe('buildInstructorMonthlyReport — automatic daily travel', () => {
         tomMeeting({ id: 'c', scheduledDate: day('2026-09-09') }),
       ],
     });
-    const report = await buildInstructorMonthlyReport('2026-09');
-    const row = report.instructors.find((i) => i.instructorId === 'tom')!;
+    const row = tomRow(await buildInstructorMonthlyReport('2026-09'));
     expect(row.travelTotal).toBe(100);
     const withTravel = row.meetings.filter((m) => m.expenses.some((e) => e.amount === 50));
     expect(withTravel.map((m) => m.id).sort()).toEqual(['b', 'c']); // earliest meeting of each day
   });
 
-  it('gives no travel on online days', async () => {
-    setup({ meetings: [tomMeeting({ activityType: 'online' })] });
-    const report = await buildInstructorMonthlyReport('2026-09');
-    expect(report.instructors.find((i) => i.instructorId === 'tom')!.travelTotal).toBe(0);
+  it('uses each cycle\'s own amount (Beer Sheva vs. near home)', async () => {
+    setup({
+      meetings: [
+        tomMeeting({ id: 'bs', cycleId: 'bs', cycle: travelCycle({ id: 'bs', instructorTravelPerDay: 120 }) }),
+        tomMeeting({ id: 'home', cycleId: 'home', startTime: t('19:00'), endTime: t('20:00'), cycle: travelCycle({ id: 'home', instructorTravelPerDay: null }) }),
+      ],
+    });
+    expect(tomRow(await buildInstructorMonthlyReport('2026-09')).travelTotal).toBe(120);
+  });
+
+  it('gives no automatic travel to a substitute or on online meetings', async () => {
+    setup({
+      meetings: [
+        tomMeeting({ id: 'sub', cycle: travelCycle({ instructorId: 'hadar' }) }),
+        tomMeeting({ id: 'online', scheduledDate: day('2026-09-10'), activityType: 'online' }),
+      ],
+    });
+    expect(tomRow(await buildInstructorMonthlyReport('2026-09')).travelTotal).toBe(0);
   });
 
   it('lets a manual travel row on that day replace the automatic one', async () => {
@@ -289,13 +306,6 @@ describe('buildInstructorMonthlyReport — automatic daily travel', () => {
         tomMeeting({ id: 'b', startTime: t('19:00'), endTime: t('20:00') }),
       ],
     });
-    const report = await buildInstructorMonthlyReport('2026-09');
-    expect(report.instructors.find((i) => i.instructorId === 'tom')!.travelTotal).toBe(80);
-  });
-
-  it('gives nothing to instructors without daily travel', async () => {
-    setup({ meetings: [meeting({})] });
-    const report = await buildInstructorMonthlyReport('2026-09');
-    expect(report.instructors[0].travelTotal).toBe(0);
+    expect(tomRow(await buildInstructorMonthlyReport('2026-09')).travelTotal).toBe(80);
   });
 });

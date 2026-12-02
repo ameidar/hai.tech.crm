@@ -689,12 +689,6 @@ function InstructorCard({ instructor, onEdit, onEditFiles, onDelete, onSendInvit
           </div>
         </div>
 
-        {Number(instructor.dailyTravel) > 0 && (
-          <p className="mb-4 -mt-2 text-xs text-gray-600">
-            נסיעות: <span className="font-semibold text-gray-900">₪{Number(instructor.dailyTravel)}</span> לכל יום עבודה פרונטלי
-          </p>
-        )}
-
         {(instructor.bankName || instructor.bankBranch || instructor.accountNumber) && (
           <div className="mb-4 p-3 bg-blue-50/50 rounded-xl border border-blue-100">
             <div className="flex items-center gap-2 mb-2">
@@ -1026,7 +1020,6 @@ function InstructorForm({ instructor, initialTab = 'details', onSubmit, onCancel
     rateOnline: instructor?.rateOnline || 120,
     ratePrivate: instructor?.ratePrivate || 150,
     ratePreparation: instructor?.ratePreparation || 50,
-    dailyTravel: instructor?.dailyTravel != null ? String(Number(instructor.dailyTravel)) : '',
     employmentType: instructor?.employmentType || 'freelancer',
     notes: instructor?.notes || '',
     bankName: instructor?.bankName || '',
@@ -1043,7 +1036,6 @@ function InstructorForm({ instructor, initialTab = 'details', onSubmit, onCancel
       rateOnline: Number(formData.rateOnline),
       ratePrivate: Number(formData.ratePrivate),
       ratePreparation: Number(formData.ratePreparation),
-      dailyTravel: formData.dailyTravel === '' ? null : Number(formData.dailyTravel),
       employmentType: formData.employmentType,
       city: formData.city || undefined,
       bankName: formData.bankName || undefined,
@@ -1214,25 +1206,6 @@ function InstructorForm({ instructor, initialTab = 'details', onSubmit, onCancel
             </div>
           </div>
         </div>
-      </div>
-
-      <div>
-        <label className="form-label">נסיעות ליום עבודה</label>
-        <div className="relative max-w-[200px]">
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500">₪</span>
-          <input
-            type="number"
-            value={formData.dailyTravel}
-            onChange={(e) => setFormData({ ...formData, dailyTravel: e.target.value })}
-            className="form-input pr-8"
-            min="0"
-            placeholder="ללא"
-          />
-        </div>
-        <p className="mt-1 text-xs text-gray-500">
-          נסיעה אחת לכל יום עבודה פרונטלי, לא לכל מפגש. ימי אונליין ללא נסיעות. מחושב אוטומטית בדוח השכר ובתחזית
-          לפי המדריך שמשובץ בפועל. אם הוזנה נסיעה ידנית לאותו יום, היא מחליפה את האוטומטית.
-        </p>
       </div>
 
       <div>

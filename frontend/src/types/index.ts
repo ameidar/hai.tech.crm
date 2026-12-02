@@ -267,7 +267,6 @@ export interface Instructor {
   ratePrivate: number;
   ratePreparation: number;
   hourlyRate?: number | null;
-  dailyTravel?: number | string | null; // ₪ per frontal work day (auto travel)
   employmentType: EmploymentType;
   userId?: string;
   isActive: boolean;
@@ -304,6 +303,7 @@ export interface Cycle {
   revenueIncludesVat?: boolean | null;
   instructorPaymentMode?: InstructorPaymentMode;
   instructorDailyRate?: number | null;
+  instructorTravelPerDay?: number | string | null; // ₪ to the cycle's instructor per frontal work day
   studentCount?: number;
   maxStudents?: number;
   minimumStudentsThreshold?: number | null;

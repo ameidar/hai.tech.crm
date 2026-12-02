@@ -169,6 +169,7 @@ export class CyclesRepository {
         meetingRevenue: data.meetingRevenue,
         instructorPaymentMode: data.instructorPaymentMode ?? 'hourly',
         instructorDailyRate: data.instructorPaymentMode === 'daily' ? data.instructorDailyRate : null,
+        instructorTravelPerDay: data.instructorTravelPerDay,
         studentCount: data.studentCount,
         maxStudents: data.maxStudents,
         sendParentReminders: resolveSendParentReminders(data.type, data.sendParentReminders),

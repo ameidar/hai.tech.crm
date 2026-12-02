@@ -1,23 +1,28 @@
 /**
- * Automatic daily travel (נסיעות יומיות) for instructors.
+ * Automatic travel (נסיעות) per cycle.
  *
- * Rule (Ami, 2026-12-02): an instructor with `dailyTravel` set gets ONE travel payment per
- * frontal work day — not per meeting. Online days get none. The amount is never stored on
- * meetings; it is computed when reports/forecasts are built, from the meeting's CURRENT
- * instructor and date. So moving, cancelling or re-assigning a meeting needs no clean-up:
- * the travel follows the day and the instructor who actually works it.
+ * Rule (Ami, 2026-12-02): travel depends on where the instructor works, so the amount is set on
+ * the CYCLE (`instructorTravelPerDay`) — e.g. a Beer Sheva cycle pays more than one next to the
+ * instructor's home, which pays nothing. The cycle's instructor gets that amount ONCE per frontal
+ * work day of the cycle — not per meeting. Online meetings get none.
  *
- * A manually entered travel/taxi expense (meeting_expenses) for the same instructor on the
- * same day replaces the automatic amount for that day — never both.
+ * The amount is never stored on meetings; it is computed when reports/forecasts are built from
+ * the meeting's current date and instructor. Moving or cancelling a meeting needs no clean-up.
+ * A substitute (meeting instructor ≠ cycle instructor) gets no automatic travel — their travel to
+ * that location differs, so it is entered manually on the meeting when due.
+ *
+ * A manually entered travel/taxi expense on any of the cycle's meetings that day replaces the
+ * automatic amount for that day — never both.
  */
 
-export const AUTO_TRAVEL_DESCRIPTION = 'נסיעות יומיות (אוטומטי)';
+export const AUTO_TRAVEL_DESCRIPTION = 'נסיעות (אוטומטי לפי המחזור)';
 
 /** Meeting expense types that count as travel for de-duplication. */
 export const MANUAL_TRAVEL_EXPENSE_TYPES = new Set(['travel', 'taxi']);
 
 export interface AutoTravelMeeting {
   id: string;
+  cycleId: string;
   instructorId: string | null;
   scheduledDate: Date;
   startTime?: unknown;
@@ -25,13 +30,15 @@ export interface AutoTravelMeeting {
   activityType: string | null | undefined;
   /** Cycle marked online — overrides a missing/frontal activity type. */
   isOnline?: boolean | null;
-  /** The meeting instructor's daily travel amount (instructor.dailyTravel). */
-  dailyTravel: unknown;
+  /** The cycle's (primary) instructor. */
+  cycleInstructorId: string | null | undefined;
+  /** cycle.instructorTravelPerDay */
+  travelPerDay: unknown;
   /** True when an approved manual travel/taxi expense is attached to this meeting. */
   hasManualTravel?: boolean;
 }
 
-const toAmount = (v: unknown): number => {
+export const toTravelAmount = (v: unknown): number => {
   if (v == null) return 0;
   const n = typeof v === 'number' ? v : Number((v as { toString(): string }).toString());
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -49,16 +56,21 @@ const timeValue = (t: unknown): number => {
 export const isTravelEligibleActivity = (activityType: string | null | undefined, isOnline?: boolean | null) =>
   !isOnline && (activityType ?? 'frontal') === 'frontal';
 
+/** Whether the cycle's automatic travel applies to this meeting (its own instructor, frontal). */
+export const autoTravelApplies = (m: Pick<AutoTravelMeeting, 'instructorId' | 'cycleInstructorId' | 'activityType' | 'isOnline' | 'travelPerDay'>) =>
+  toTravelAmount(m.travelPerDay) > 0 &&
+  !!m.instructorId &&
+  m.instructorId === m.cycleInstructorId &&
+  isTravelEligibleActivity(m.activityType, m.isOnline);
+
 /**
- * Returns meetingId → automatic travel amount. Per (instructor, calendar day) the amount is
- * attached to the earliest eligible meeting of that day; days that already carry a manual
- * travel/taxi expense for the instructor get nothing.
+ * Returns meetingId → automatic travel amount. Per (cycle, calendar day) the cycle's travel is
+ * attached to the earliest eligible meeting; days with a manual travel/taxi row get nothing.
  */
 export function computeAutoTravel(meetings: AutoTravelMeeting[]): Map<string, number> {
   const groups = new Map<string, AutoTravelMeeting[]>();
   for (const m of meetings) {
-    if (!m.instructorId) continue;
-    const key = `${m.instructorId}|${dayKey(m.scheduledDate)}`;
+    const key = `${m.cycleId}|${dayKey(m.scheduledDate)}`;
     const list = groups.get(key) ?? [];
     list.push(m);
     groups.set(key, list);
@@ -68,11 +80,10 @@ export function computeAutoTravel(meetings: AutoTravelMeeting[]): Map<string, nu
   for (const list of groups.values()) {
     if (list.some((m) => m.hasManualTravel)) continue;
     const eligible = list
-      .filter((m) => isTravelEligibleActivity(m.activityType, m.isOnline))
+      .filter(autoTravelApplies)
       .sort((a, b) => timeValue(a.startTime) - timeValue(b.startTime));
     if (eligible.length === 0) continue;
-    const amount = toAmount(eligible[0].dailyTravel);
-    if (amount > 0) result.set(eligible[0].id, amount);
+    result.set(eligible[0].id, toTravelAmount(eligible[0].travelPerDay));
   }
   return result;
 }

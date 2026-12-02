@@ -51,57 +51,62 @@ function compactLine(label: string, value?: string | null): string | null {
   return trimmed ? `${label}: ${trimmed}` : null;
 }
 
-type AttendanceForAlert = NonNullable<Awaited<ReturnType<typeof loadAttendanceForAlert>>>;
+type MeetingForAbsenceAlert = NonNullable<Awaited<ReturnType<typeof loadMeetingForAbsenceAlert>>>;
+type AbsentAttendance = MeetingForAbsenceAlert['attendance'][number];
 type MeetingForMissingAttendanceAlert = NonNullable<Awaited<ReturnType<typeof loadMeetingForMissingAttendanceAlert>>>;
 
-async function loadAttendanceForAlert(attendanceId: string) {
-  return prisma.attendance.findUnique({
-    where: { id: attendanceId },
+// Absences are grouped per meeting: one WhatsApp listing every child marked absent,
+// sent after a short quiet period so an instructor marking a whole class produces a
+// single message instead of one per child.
+const ABSENCE_DEBOUNCE_MS = Number(process.env.INSTITUTIONAL_ABSENCE_ALERT_DEBOUNCE_MS || 3 * 60 * 1000);
+const pendingMeetingTimers = new Map<string, NodeJS.Timeout>();
+
+const customerSelect = { select: { name: true, phone: true, email: true } } as const;
+
+async function loadMeetingForAbsenceAlert(meetingId: string) {
+  return prisma.meeting.findUnique({
+    where: { id: meetingId },
     include: {
-      meeting: {
+      instructor: { select: { name: true } },
+      cycle: {
         include: {
-          instructor: { select: { name: true } },
-          cycle: {
-            include: {
-              course: { select: { name: true } },
-              branch: { select: { name: true } },
-              institutionalOrder: { select: { orderName: true, orderNumber: true } },
-            },
-          },
+          course: { select: { name: true } },
+          branch: { select: { name: true } },
+          institutionalOrder: { select: { orderName: true, orderNumber: true } },
         },
       },
-      registration: {
+      attendance: {
+        where: { status: AttendanceStatus.absent, institutionalAbsenceAlertSentAt: null },
         include: {
-          student: {
-            include: {
-              customer: { select: { name: true, phone: true, email: true } },
-            },
-          },
-        },
-      },
-      student: {
-        include: {
-          customer: { select: { name: true, phone: true, email: true } },
+          registration: { include: { student: { include: { customer: customerSelect } } } },
+          student: { include: { customer: customerSelect } },
         },
       },
     },
   });
 }
 
-function buildMessage(attendance: AttendanceForAlert): string {
-  const meeting = attendance.meeting;
-  const cycle = meeting.cycle;
+function absentLine(attendance: AbsentAttendance): string {
   const student = attendance.registration?.student || attendance.student;
   const customer = student?.customer;
+  const parts = [student?.name || attendance.guestName || 'לא ידוע'];
+  if (customer?.name) parts.push(`הורה: ${customer.name}`);
+  if (customer?.phone) parts.push(customer.phone);
+  const line = `• ${parts.join(' | ')}`;
+  return attendance.notes ? `${line}\n   הערה: ${attendance.notes}` : line;
+}
+
+function buildMeetingAbsenceMessage(meeting: MeetingForAbsenceAlert, absent: AbsentAttendance[], isUpdate: boolean): string {
+  const cycle = meeting.cycle;
   const meetingUrl = `${APP_URL}/meetings/${meeting.id}`;
+  const sorted = [...absent].sort((x, y) => absentLine(x).localeCompare(absentLine(y), 'he'));
+  const listed = sorted.slice(0, 30).map(absentLine);
+  const more = sorted.length > listed.length ? [`ועוד ${sorted.length - listed.length} ילדים שלא מוצגים בהודעה.`] : [];
 
   const lines = [
-    '⚠️ ילד סומן כלא נוכח בשיעור מוסדי',
-    '',
-    compactLine('ילד', student?.name || attendance.guestName || 'לא ידוע'),
-    compactLine('הורה', customer?.name),
-    compactLine('טלפון הורה', customer?.phone),
-    compactLine('אימייל הורה', customer?.email),
+    isUpdate
+      ? `⚠️ עדכון: עוד ${absent.length} ילדים סומנו כלא נוכחים בשיעור מוסדי`
+      : `⚠️ ${absent.length === 1 ? 'ילד אחד סומן' : `${absent.length} ילדים סומנו`} כלא נוכחים בשיעור מוסדי`,
     '',
     compactLine('מחזור', cycle.name),
     compactLine('קורס', cycle.course?.name),
@@ -110,7 +115,10 @@ function buildMessage(attendance: AttendanceForAlert): string {
     compactLine('מדריך', meeting.instructor?.name),
     compactLine('תאריך', formatDate(meeting.scheduledDate)),
     compactLine('שעה', formatTime(meeting.startTime)),
-    attendance.notes ? compactLine('הערות נוכחות', attendance.notes) : null,
+    '',
+    'לא נוכחים:',
+    ...listed,
+    ...more,
     '',
     `לבדיקה ב-CRM: ${meetingUrl}`,
   ];
@@ -198,8 +206,68 @@ async function sendAlert(message: string): Promise<MessageResult[]> {
   return Promise.all(recipients.map((recipient) => sendWhatsApp({ phone: recipient.phone, message })));
 }
 
+/**
+ * Sends one grouped WhatsApp for all not-yet-alerted absences of a meeting.
+ * Attendance rows are stamped only after at least one recipient received the message.
+ */
+export async function sendMeetingAbsenceAlert(meetingId: string): Promise<void> {
+  const meeting = await loadMeetingForAbsenceAlert(meetingId);
+  if (!meeting) return;
+  if (meeting.deletedAt || meeting.status !== MeetingStatus.completed) return;
+  if (!meeting.cycle.institutionalOrderId || meeting.cycle.deletedAt) return;
+
+  const absent = meeting.attendance;
+  if (absent.length === 0) return;
+
+  const alreadyAlerted = await prisma.attendance.count({
+    where: { meetingId: meeting.id, institutionalAbsenceAlertSentAt: { not: null } },
+  });
+
+  const message = buildMeetingAbsenceMessage(meeting, absent, alreadyAlerted > 0);
+  const results = await sendAlert(message);
+  const successCount = results.filter((result) => result.success).length;
+
+  if (successCount === 0) {
+    console.error(`[InstitutionalAbsenceAlert] failed for meeting ${meeting.id}: ${results.map((result) => result.error).join('; ')}`);
+    return;
+  }
+
+  await prisma.attendance.updateMany({
+    where: { id: { in: absent.map((attendance) => attendance.id) } },
+    data: { institutionalAbsenceAlertSentAt: new Date() },
+  });
+  console.log(`[InstitutionalAbsenceAlert] grouped alert sent for meeting ${meeting.id} (${absent.length} absent)`);
+}
+
+function scheduleMeetingAbsenceAlert(meetingId: string): void {
+  const existing = pendingMeetingTimers.get(meetingId);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(() => {
+    pendingMeetingTimers.delete(meetingId);
+    sendMeetingAbsenceAlert(meetingId).catch((error) => {
+      console.error(`[InstitutionalAbsenceAlert] grouped send failed for meeting ${meetingId}:`, error);
+    });
+  }, ABSENCE_DEBOUNCE_MS);
+  timer.unref?.();
+  pendingMeetingTimers.set(meetingId, timer);
+}
+
+/**
+ * Called after every attendance save. Clears the alert stamp when a child is no longer
+ * absent; otherwise (re)starts the per-meeting quiet period so all absences of the
+ * meeting go out together in one message.
+ */
 export async function handleInstitutionalAbsenceAlert(attendanceId: string): Promise<void> {
-  const attendance = await loadAttendanceForAlert(attendanceId);
+  const attendance = await prisma.attendance.findUnique({
+    where: { id: attendanceId },
+    select: {
+      id: true,
+      status: true,
+      meetingId: true,
+      institutionalAbsenceAlertSentAt: true,
+      meeting: { select: { status: true, deletedAt: true, cycle: { select: { institutionalOrderId: true } } } },
+    },
+  });
   if (!attendance) return;
 
   if (attendance.status !== AttendanceStatus.absent) {
@@ -215,22 +283,9 @@ export async function handleInstitutionalAbsenceAlert(attendanceId: string): Pro
   if (attendance.institutionalAbsenceAlertSentAt) return;
   if (!attendance.meeting.cycle.institutionalOrderId) return;
   if (attendance.meeting.deletedAt) return;
-  if (attendance.meeting.status !== 'completed') return;
+  if (attendance.meeting.status !== MeetingStatus.completed) return;
 
-  const message = buildMessage(attendance);
-  const results = await sendAlert(message);
-  const successCount = results.filter((result) => result.success).length;
-
-  if (successCount === 0) {
-    console.error(`[InstitutionalAbsenceAlert] failed for attendance ${attendance.id}: ${results.map((result) => result.error).join('; ')}`);
-    return;
-  }
-
-  await prisma.attendance.update({
-    where: { id: attendance.id },
-    data: { institutionalAbsenceAlertSentAt: new Date() },
-  });
-  console.log(`[InstitutionalAbsenceAlert] sent for attendance ${attendance.id}`);
+  scheduleMeetingAbsenceAlert(attendance.meetingId);
 }
 
 export async function handleInstitutionalMissingAttendanceAlert(meetingId: string): Promise<void> {
@@ -267,12 +322,13 @@ export async function handleInstitutionalMissingAttendanceAlert(meetingId: strin
 }
 
 export async function sendPendingInstitutionalAbsenceAlerts(limit = 50): Promise<number> {
+  const quietBefore = new Date(Date.now() - ABSENCE_DEBOUNCE_MS);
   const pending = await prisma.attendance.findMany({
     where: {
       status: AttendanceStatus.absent,
       institutionalAbsenceAlertSentAt: null,
       meeting: {
-        status: 'completed',
+        status: MeetingStatus.completed,
         deletedAt: null,
         cycle: {
           institutionalOrderId: { not: null },
@@ -280,14 +336,23 @@ export async function sendPendingInstitutionalAbsenceAlerts(limit = 50): Promise
         },
       },
     },
-    select: { id: true },
+    select: { meetingId: true, recordedAt: true },
     orderBy: { recordedAt: 'asc' },
-    take: limit,
+    take: limit * 20,
   });
 
+  // Newest absence per meeting; leave meetings that are still being marked to the debounce timer.
+  const latestByMeeting = new Map<string, Date>();
+  for (const row of pending) {
+    const prev = latestByMeeting.get(row.meetingId);
+    if (!prev || row.recordedAt > prev) latestByMeeting.set(row.meetingId, row.recordedAt);
+  }
+
   let processed = 0;
-  for (const attendance of pending) {
-    await handleInstitutionalAbsenceAlert(attendance.id);
+  for (const [meetingId, latest] of latestByMeeting) {
+    if (processed >= limit) break;
+    if (latest > quietBefore || pendingMeetingTimers.has(meetingId)) continue;
+    await sendMeetingAbsenceAlert(meetingId);
     processed += 1;
   }
   return processed;

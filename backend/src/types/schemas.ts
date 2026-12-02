@@ -99,6 +99,7 @@ export const createInstructorSchema = z.object({
   ratePrivate: z.number().nonnegative().optional().nullable(),
   ratePreparation: z.number().nonnegative().optional().nullable(),
   hourlyRate: z.number().nonnegative().optional().nullable(),
+  dailyTravel: z.number().nonnegative().optional().nullable(),
   employmentType: z.enum(['freelancer', 'employee']).default('freelancer'),
   userId: z.string().min(1).optional().nullable(),
   isActive: z.boolean().default(true),

@@ -1,5 +1,6 @@
 import { prisma } from '../utils/prisma.js';
 import { effectiveExpenseInstructorId } from '../utils/meetingExpenseInstructor.js';
+import { AUTO_TRAVEL_DESCRIPTION, computeAutoTravel, hasManualTravel } from './auto-travel.js';
 import { calculateInstructorPayment, usesDailyInstructorPayment } from './instructor-payment.js';
 import {
   activeFixedAdditionsWhere,
@@ -500,6 +501,19 @@ export async function buildInstructorMonthlyReport(
     const wholeShekelRemainder = Math.max(0, Math.min(mtgs.length, totalPayment - baseFloorsTotal));
     const remainderRecipients = new Set(sortedRemainders.slice(0, wholeShekelRemainder).map((r) => r.id));
 
+    // Automatic daily travel: one per frontal work day for instructors with dailyTravel set,
+    // unless that day already has a manual travel/taxi expense.
+    const autoTravel = computeAutoTravel(mtgs.map((mtg) => ({
+      id:              mtg.id,
+      instructorId:    mtg.instructorId,
+      scheduledDate:   mtg.scheduledDate,
+      startTime:       mtg.startTime,
+      activityType:    (mtg.activityType ?? (mtg.cycle as { activityType?: string | null }).activityType ?? null) as string | null,
+      isOnline:        (mtg.cycle as { isOnline?: boolean | null }).isOnline,
+      dailyTravel:     (instr as { dailyTravel?: unknown }).dailyTravel,
+      hasManualTravel: hasManualTravel(mtg.expenses),
+    })));
+
     const meetingDetails: MeetingDetail[] = [];
     for (let i = 0; i < mtgs.length; i++) {
       const mtg = mtgs[i];
@@ -514,6 +528,17 @@ export async function buildInstructorMonthlyReport(
         rateType:    e.rateType,
         description: e.description,
       }));
+      const autoTravelAmount = autoTravel.get(mtg.id);
+      if (autoTravelAmount) {
+        expenses.push({
+          instructorId: mtg.instructorId,
+          type:        expenseTypeLabel('travel'),
+          amount:      autoTravelAmount,
+          hours:       null,
+          rateType:    null,
+          description: AUTO_TRAVEL_DESCRIPTION,
+        });
+      }
       const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
 
       const rawType = (mtg.activityType ?? (mtg.cycle as { activityType?: string | null }).activityType ?? null) as string | null;
@@ -586,7 +611,7 @@ export async function buildInstructorMonthlyReport(
         .filter((e: { type: string }) => TRAVEL_MEETING_EXPENSE_TYPES.has(e.type))
         .reduce((es: number, e: { amount: unknown }) => es + Number(e.amount), 0),
       0,
-    );
+    ) + Array.from(autoTravel.values()).reduce((s, a) => s + a, 0);
     const cycleTravel = approvedCycle
       .filter(e => TRAVEL_CYCLE_EXPENSE_TYPES.has(e.type))
       .reduce((s, e) => s + e.amount, 0);

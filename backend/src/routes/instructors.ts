@@ -167,6 +167,7 @@ instructorsRouter.post('/', operationsManagerOrAdmin, async (req, res, next) => 
         ratePrivate: data.ratePrivate,
         ratePreparation: data.ratePreparation,
         hourlyRate: data.hourlyRate,
+        dailyTravel: data.dailyTravel,
         employmentType: data.employmentType || 'freelancer',
         userId: data.userId,
         isActive: data.isActive,

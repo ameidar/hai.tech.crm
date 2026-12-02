@@ -117,7 +117,6 @@ export class InstructorsRepository {
           rateOnline: data.rateOnline,
           ratePrivate: data.ratePrivate,
           ratePreparation: data.ratePreparation,
-          dailyTravel: data.dailyTravel,
           isActive: data.isActive !== false,
           notes: data.notes,
           userId,

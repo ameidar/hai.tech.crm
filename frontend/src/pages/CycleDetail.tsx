@@ -3344,6 +3344,7 @@ function CycleQuickEditForm({ cycle, courses, branches, instructors, onSubmit, o
     includesVat: false,
     instructorPaymentMode: (cycle.instructorPaymentMode || 'hourly') as InstructorPaymentMode,
     instructorDailyRate: cycle.instructorDailyRate || 0,
+    instructorTravelPerDay: cycle.instructorTravelPerDay != null ? String(Number(cycle.instructorTravelPerDay)) : '',
     studentCount: cycle.studentCount || 0,
     maxStudents: cycle.maxStudents || 15,
     minimumStudentsThreshold: cycle.minimumStudentsThreshold || 0,
@@ -3428,6 +3429,7 @@ function CycleQuickEditForm({ cycle, courses, branches, instructors, onSubmit, o
       revenueIncludesVat: formData.type === 'institutional_fixed' ? false : undefined,
       instructorPaymentMode: formData.instructorPaymentMode,
       instructorDailyRate: formData.instructorPaymentMode === 'daily' ? Number(formData.instructorDailyRate) : null,
+      instructorTravelPerDay: formData.instructorTravelPerDay === '' ? null : Number(formData.instructorTravelPerDay),
       studentCount: formData.type === 'institutional_per_child' ? Number(formData.studentCount) : undefined,
       maxStudents: Number(formData.maxStudents),
       minimumStudentsThreshold: Number(formData.minimumStudentsThreshold) > 0 ? Number(formData.minimumStudentsThreshold) : null,
@@ -3563,6 +3565,19 @@ function CycleQuickEditForm({ cycle, courses, branches, instructors, onSubmit, o
             />
           </div>
         )}
+
+        <div>
+          <label className="form-label">נסיעות למדריך ליום עבודה</label>
+          <input
+            type="number"
+            value={formData.instructorTravelPerDay}
+            onChange={(e) => setFormData({ ...formData, instructorTravelPerDay: e.target.value })}
+            className="form-input"
+            min="0"
+            placeholder="ללא נסיעות"
+          />
+          <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום פרונטלי של המחזור, לא לכל מפגש. מחליף לא מקבל אוטומטית.</p>
+        </div>
 
         <div>
           <label className="form-label">תאריך התחלה {scheduleFieldsLocked && <span className="text-red-500 text-xs">(נעול - יש זום)</span>}</label>

@@ -501,16 +501,18 @@ export async function buildInstructorMonthlyReport(
     const wholeShekelRemainder = Math.max(0, Math.min(mtgs.length, totalPayment - baseFloorsTotal));
     const remainderRecipients = new Set(sortedRemainders.slice(0, wholeShekelRemainder).map((r) => r.id));
 
-    // Automatic daily travel: one per frontal work day for instructors with dailyTravel set,
+    // Automatic cycle travel: once per frontal work day of each cycle that has travel set,
     // unless that day already has a manual travel/taxi expense.
     const autoTravel = computeAutoTravel(mtgs.map((mtg) => ({
       id:              mtg.id,
+      cycleId:         mtg.cycleId,
       instructorId:    mtg.instructorId,
       scheduledDate:   mtg.scheduledDate,
       startTime:       mtg.startTime,
       activityType:    (mtg.activityType ?? (mtg.cycle as { activityType?: string | null }).activityType ?? null) as string | null,
       isOnline:        (mtg.cycle as { isOnline?: boolean | null }).isOnline,
-      dailyTravel:     (instr as { dailyTravel?: unknown }).dailyTravel,
+      cycleInstructorId: (mtg.cycle as { instructorId?: string | null }).instructorId,
+      travelPerDay:    (mtg.cycle as { instructorTravelPerDay?: unknown }).instructorTravelPerDay,
       hasManualTravel: hasManualTravel(mtg.expenses),
     })));
 

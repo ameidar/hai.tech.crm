@@ -3,7 +3,7 @@ import { prisma } from '../utils/prisma.js';
 import { authenticate, managerOrAdmin } from '../middleware/auth.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { fixedAdditionMonthlyCost, isFixedAdditionActiveInMonth } from '../services/instructor-fixed-additions.js';
-import { computeAutoTravel, hasManualTravel, MANUAL_TRAVEL_EXPENSE_TYPES } from '../services/auto-travel.js';
+import { autoTravelApplies, computeAutoTravel, hasManualTravel, MANUAL_TRAVEL_EXPENSE_TYPES } from '../services/auto-travel.js';
 import { companyFixedCostForMonth } from '../services/company-fixed-costs.js';
 import { roundMoney } from '../utils/revenue.js';
 import {
@@ -165,6 +165,8 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
             isOnline: true,
             type: true,
             durationMinutes: true,
+            instructorId: true,
+            instructorTravelPerDay: true,
             _count: {
               select: {
                 registrations: {
@@ -184,7 +186,6 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
             rateOnline: true,
             ratePrivate: true,
             employmentType: true,
-            dailyTravel: true,
           },
         },
         expenses: {
@@ -289,19 +290,21 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
       return payment;
     }
 
-    // Adds automatic daily travel (services/auto-travel.ts) to each meeting's month bucket.
+    // Adds automatic cycle travel (services/auto-travel.ts) to each meeting's month bucket.
     function addAutoTravel(
       meetings: any[],
       bucketFor: (meeting: any) => MonthlyData | undefined,
     ): void {
       const auto = computeAutoTravel(meetings.map((m) => ({
         id: m.id,
+        cycleId: m.cycleId,
         instructorId: m.instructorId,
         scheduledDate: m.scheduledDate,
         startTime: m.startTime,
         activityType: m.activityType ?? m.cycle?.activityType ?? null,
         isOnline: m.cycle?.isOnline,
-        dailyTravel: m.instructor?.dailyTravel,
+        cycleInstructorId: m.cycle?.instructorId,
+        travelPerDay: m.cycle?.instructorTravelPerDay,
         hasManualTravel: hasManualTravel(m.expenses),
       })));
       for (const m of meetings) {
@@ -334,7 +337,7 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
       }
     }
 
-    // Automatic daily travel (one per frontal work day) on days without manual travel rows
+    // Automatic cycle travel (once per frontal work day) on days without manual travel rows
     addAutoTravel(historicalMeetings, (m) => historicalByMonth.get(getMonthKey(new Date(m.scheduledDate))));
 
     // Distribute cycle expenses across meetings
@@ -494,7 +497,6 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
             rateFrontal: true,
             rateOnline: true,
             ratePrivate: true,
-            dailyTravel: true,
           },
         },
         expenses: {
@@ -604,7 +606,6 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
             rateFrontal: true,
             rateOnline: true,
             ratePrivate: true,
-            dailyTravel: true,
           },
         },
         expenses: {
@@ -682,9 +683,15 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
         data.meetingExpenses += manualTravelAmount(meeting);
         data.meetingCount += 1;
 
-        // Travel is known exactly when the instructor has daily travel or the meeting already
-        // has a travel row — don't add the historical travel average on top of it.
-        const travelKnown = toNumber(instructor?.dailyTravel) > 0 || meeting.expenses.length > 0;
+        // Travel is known exactly when the cycle sets travel or the meeting already has a travel
+        // row — don't add the historical travel average on top of it.
+        const travelKnown = meeting.expenses.length > 0 || autoTravelApplies({
+          instructorId: meeting.instructorId,
+          cycleInstructorId: cycle.instructorId,
+          activityType,
+          isOnline: cycle.isOnline,
+          travelPerDay: cycle.instructorTravelPerDay,
+        });
 
         // Apply expense patterns from historical data
         const cyclePatterns = Array.from(expensePatterns.values())

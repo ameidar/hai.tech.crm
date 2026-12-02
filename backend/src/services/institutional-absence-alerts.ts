@@ -56,10 +56,32 @@ type AbsentAttendance = MeetingForAbsenceAlert['attendance'][number];
 type MeetingForMissingAttendanceAlert = NonNullable<Awaited<ReturnType<typeof loadMeetingForMissingAttendanceAlert>>>;
 
 // Absences are grouped per meeting: one WhatsApp listing every child marked absent,
-// sent after a short quiet period so an instructor marking a whole class produces a
-// single message instead of one per child.
-const ABSENCE_DEBOUNCE_MS = Number(process.env.INSTITUTIONAL_ABSENCE_ALERT_DEBOUNCE_MS || 3 * 60 * 1000);
+// sent once the lesson has ended (plus a short grace period), so an instructor marking
+// a whole class produces a single message instead of one per child. Marks made after
+// the lesson still wait a short quiet period so they are grouped together too.
+const LESSON_END_GRACE_MS = Number(process.env.INSTITUTIONAL_ABSENCE_ALERT_GRACE_MS || 5 * 60 * 1000);
+const QUIET_PERIOD_MS = Number(process.env.INSTITUTIONAL_ABSENCE_ALERT_QUIET_MS || 2 * 60 * 1000);
 const pendingMeetingTimers = new Map<string, NodeJS.Timeout>();
+
+/** Lesson end as an absolute instant: scheduledDate (calendar day) + endTime (Israel wall clock). */
+export function lessonEndInstant(scheduledDate: Date, endTime: Date | string | null): Date {
+  const day = scheduledDate.toISOString().slice(0, 10);
+  const t = endTime ? (typeof endTime === 'string' ? new Date(endTime) : endTime) : null;
+  const hh = t ? t.getUTCHours() : 23;
+  const mm = t ? t.getUTCMinutes() : 59;
+  const asUtc = new Date(`${day}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00Z`);
+  // Israel offset at that moment (handles DST): wall-clock minus UTC.
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).formatToParts(asUtc);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const wall = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'));
+  return new Date(asUtc.getTime() - (wall - asUtc.getTime()));
+}
+
+function alertDueAt(meeting: { scheduledDate: Date; endTime: Date | string | null }): number {
+  return lessonEndInstant(meeting.scheduledDate, meeting.endTime).getTime() + LESSON_END_GRACE_MS;
+}
 
 const customerSelect = { select: { name: true, phone: true, email: true } } as const;
 
@@ -214,6 +236,10 @@ export async function sendMeetingAbsenceAlert(meetingId: string): Promise<void> 
   const meeting = await loadMeetingForAbsenceAlert(meetingId);
   if (!meeting) return;
   if (meeting.deletedAt || meeting.status !== MeetingStatus.completed) return;
+  if (Date.now() < alertDueAt(meeting)) {
+    scheduleMeetingAbsenceAlert(meeting.id, meeting);
+    return;
+  }
   if (!meeting.cycle.institutionalOrderId || meeting.cycle.deletedAt) return;
 
   const absent = meeting.attendance;
@@ -239,23 +265,28 @@ export async function sendMeetingAbsenceAlert(meetingId: string): Promise<void> 
   console.log(`[InstitutionalAbsenceAlert] grouped alert sent for meeting ${meeting.id} (${absent.length} absent)`);
 }
 
-function scheduleMeetingAbsenceAlert(meetingId: string): void {
+function scheduleMeetingAbsenceAlert(
+  meetingId: string,
+  meeting: { scheduledDate: Date; endTime: Date | string | null },
+): void {
   const existing = pendingMeetingTimers.get(meetingId);
   if (existing) clearTimeout(existing);
+  // Wait until the lesson is over; for marks made after that, wait a short quiet period.
+  const delay = Math.max(alertDueAt(meeting) - Date.now(), QUIET_PERIOD_MS);
   const timer = setTimeout(() => {
     pendingMeetingTimers.delete(meetingId);
     sendMeetingAbsenceAlert(meetingId).catch((error) => {
       console.error(`[InstitutionalAbsenceAlert] grouped send failed for meeting ${meetingId}:`, error);
     });
-  }, ABSENCE_DEBOUNCE_MS);
+  }, delay);
   timer.unref?.();
   pendingMeetingTimers.set(meetingId, timer);
 }
 
 /**
  * Called after every attendance save. Clears the alert stamp when a child is no longer
- * absent; otherwise (re)starts the per-meeting quiet period so all absences of the
- * meeting go out together in one message.
+ * absent; otherwise schedules the per-meeting alert for after the lesson ends, so all
+ * absences of the meeting go out together in one message.
  */
 export async function handleInstitutionalAbsenceAlert(attendanceId: string): Promise<void> {
   const attendance = await prisma.attendance.findUnique({
@@ -265,7 +296,15 @@ export async function handleInstitutionalAbsenceAlert(attendanceId: string): Pro
       status: true,
       meetingId: true,
       institutionalAbsenceAlertSentAt: true,
-      meeting: { select: { status: true, deletedAt: true, cycle: { select: { institutionalOrderId: true } } } },
+      meeting: {
+        select: {
+          status: true,
+          deletedAt: true,
+          scheduledDate: true,
+          endTime: true,
+          cycle: { select: { institutionalOrderId: true } },
+        },
+      },
     },
   });
   if (!attendance) return;
@@ -285,7 +324,7 @@ export async function handleInstitutionalAbsenceAlert(attendanceId: string): Pro
   if (attendance.meeting.deletedAt) return;
   if (attendance.meeting.status !== MeetingStatus.completed) return;
 
-  scheduleMeetingAbsenceAlert(attendance.meetingId);
+  scheduleMeetingAbsenceAlert(attendance.meetingId, attendance.meeting);
 }
 
 export async function handleInstitutionalMissingAttendanceAlert(meetingId: string): Promise<void> {
@@ -322,7 +361,7 @@ export async function handleInstitutionalMissingAttendanceAlert(meetingId: strin
 }
 
 export async function sendPendingInstitutionalAbsenceAlerts(limit = 50): Promise<number> {
-  const quietBefore = new Date(Date.now() - ABSENCE_DEBOUNCE_MS);
+  const quietBefore = new Date(Date.now() - QUIET_PERIOD_MS);
   const pending = await prisma.attendance.findMany({
     where: {
       status: AttendanceStatus.absent,
@@ -336,22 +375,25 @@ export async function sendPendingInstitutionalAbsenceAlerts(limit = 50): Promise
         },
       },
     },
-    select: { meetingId: true, recordedAt: true },
+    select: { meetingId: true, recordedAt: true, meeting: { select: { scheduledDate: true, endTime: true } } },
     orderBy: { recordedAt: 'asc' },
     take: limit * 20,
   });
 
-  // Newest absence per meeting; leave meetings that are still being marked to the debounce timer.
-  const latestByMeeting = new Map<string, Date>();
+  // Newest absence per meeting; meetings not yet due stay with the in-process timer.
+  const latestByMeeting = new Map<string, { latest: Date; dueAt: number }>();
   for (const row of pending) {
     const prev = latestByMeeting.get(row.meetingId);
-    if (!prev || row.recordedAt > prev) latestByMeeting.set(row.meetingId, row.recordedAt);
+    if (!prev || row.recordedAt > prev.latest) {
+      latestByMeeting.set(row.meetingId, { latest: row.recordedAt, dueAt: alertDueAt(row.meeting) });
+    }
   }
 
   let processed = 0;
-  for (const [meetingId, latest] of latestByMeeting) {
+  for (const [meetingId, { latest, dueAt }] of latestByMeeting) {
     if (processed >= limit) break;
-    if (latest > quietBefore || pendingMeetingTimers.has(meetingId)) continue;
+    // Skip lessons that haven't ended yet and meetings still being marked.
+    if (Date.now() < dueAt || latest > quietBefore || pendingMeetingTimers.has(meetingId)) continue;
     await sendMeetingAbsenceAlert(meetingId);
     processed += 1;
   }

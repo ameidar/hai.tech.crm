@@ -323,6 +323,7 @@ export async function createCycle(body: unknown, req?: Request) {
       revenueIncludesVat: data.revenueIncludesVat,
       instructorPaymentMode: data.instructorPaymentMode ?? 'hourly',
       instructorDailyRate: data.instructorPaymentMode === 'daily' ? data.instructorDailyRate : null,
+      instructorTravelPerDay: data.instructorTravelPerDay,
       studentCount: data.studentCount,
       maxStudents: data.maxStudents,
       minimumStudentsThreshold: data.minimumStudentsThreshold,

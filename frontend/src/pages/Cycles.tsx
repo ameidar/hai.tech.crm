@@ -986,6 +986,7 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
     includesVat: false,
     instructorPaymentMode: 'hourly' as InstructorPaymentMode,
     instructorDailyRate: 0,
+    instructorTravelPerDay: '',
     studentCount: 0,
     maxStudents: 15,
     minimumStudentsThreshold: 0,
@@ -1058,6 +1059,7 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
       meetingRevenue: (formData.type === 'institutional_fixed' || formData.type === 'trial_private') && meetingRevenueValue > 0 ? meetingRevenueValue : undefined,
       instructorPaymentMode: formData.instructorPaymentMode,
       instructorDailyRate: formData.instructorPaymentMode === 'daily' ? Number(formData.instructorDailyRate) : null,
+      instructorTravelPerDay: formData.instructorTravelPerDay === '' ? null : Number(formData.instructorTravelPerDay),
       studentCount: formData.type === 'institutional_per_child' && studentCountValue > 0 ? studentCountValue : undefined,
       maxStudents: maxStudentsValue > 0 ? maxStudentsValue : undefined,
       minimumStudentsThreshold: minimumStudentsThresholdValue > 0 ? minimumStudentsThresholdValue : null,
@@ -1210,6 +1212,19 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
             />
           </div>
         )}
+
+        <div>
+          <label className="form-label">נסיעות למדריך ליום עבודה</label>
+          <input
+            type="number"
+            value={formData.instructorTravelPerDay}
+            onChange={(e) => setFormData({ ...formData, instructorTravelPerDay: e.target.value })}
+            className="form-input"
+            min="0"
+            placeholder="ללא נסיעות"
+          />
+          <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום פרונטלי של המחזור, לא לכל מפגש. מחליף לא מקבל אוטומטית.</p>
+        </div>
       </div>
 
       <div className="border-t pt-4">
@@ -1501,6 +1516,7 @@ function CycleEditForm({ cycle, courses, branches, instructors, onSubmit, onCanc
     includesVat: false,
     instructorPaymentMode: (cycle.instructorPaymentMode || 'hourly') as InstructorPaymentMode,
     instructorDailyRate: cycle.instructorDailyRate || 0,
+    instructorTravelPerDay: cycle.instructorTravelPerDay != null ? String(Number(cycle.instructorTravelPerDay)) : '',
     studentCount: cycle.studentCount || 0,
     maxStudents: cycle.maxStudents || 15,
     minimumStudentsThreshold: cycle.minimumStudentsThreshold || 0,
@@ -1573,6 +1589,7 @@ function CycleEditForm({ cycle, courses, branches, instructors, onSubmit, onCanc
       revenueIncludesVat: formData.type === 'institutional_fixed' ? false : undefined,
       instructorPaymentMode: formData.instructorPaymentMode,
       instructorDailyRate: formData.instructorPaymentMode === 'daily' ? Number(formData.instructorDailyRate) : null,
+      instructorTravelPerDay: formData.instructorTravelPerDay === '' ? null : Number(formData.instructorTravelPerDay),
       studentCount: formData.type === 'institutional_per_child' && studentCountValue > 0 ? studentCountValue : undefined,
       maxStudents: maxStudentsValue > 0 ? maxStudentsValue : undefined,
       minimumStudentsThreshold: minimumStudentsThresholdValue > 0 ? minimumStudentsThresholdValue : null,
@@ -1719,6 +1736,19 @@ function CycleEditForm({ cycle, courses, branches, instructors, onSubmit, onCanc
             />
           </div>
         )}
+
+        <div>
+          <label className="form-label">נסיעות למדריך ליום עבודה</label>
+          <input
+            type="number"
+            value={formData.instructorTravelPerDay}
+            onChange={(e) => setFormData({ ...formData, instructorTravelPerDay: e.target.value })}
+            className="form-input"
+            min="0"
+            placeholder="ללא נסיעות"
+          />
+          <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום פרונטלי של המחזור, לא לכל מפגש. מחליף לא מקבל אוטומטית.</p>
+        </div>
       </div>
 
       <div className="border-t pt-4">

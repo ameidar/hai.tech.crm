@@ -89,6 +89,7 @@ export const createCycleSchema = z.object({
   meetingRevenue: z.number().nonnegative().optional(),
   instructorPaymentMode: instructorPaymentModeEnum.optional().default('hourly'),
   instructorDailyRate: z.number().nonnegative().optional().nullable(),
+  instructorTravelPerDay: z.number().nonnegative().optional().nullable(),
   studentCount: z.number().int().nonnegative().optional(),
   maxStudents: z.number().int().positive().optional(),
   sendParentReminders: z.boolean().optional(), // default depends on cycle type — see resolveSendParentReminders
@@ -142,6 +143,7 @@ export const updateCycleSchema = z.object({
   meetingRevenue: z.number().nonnegative().optional().nullable(),
   instructorPaymentMode: instructorPaymentModeEnum.optional(),
   instructorDailyRate: z.number().nonnegative().optional().nullable(),
+  instructorTravelPerDay: z.number().nonnegative().optional().nullable(),
   studentCount: z.number().int().nonnegative().optional().nullable(),
   maxStudents: z.number().int().positive().optional().nullable(),
   sendParentReminders: z.boolean().optional(),

@@ -3,6 +3,7 @@ import { prisma } from '../utils/prisma.js';
 import { authenticate, managerOrAdmin } from '../middleware/auth.js';
 import { Decimal } from '@prisma/client/runtime/library';
 import { fixedAdditionMonthlyCost, isFixedAdditionActiveInMonth } from '../services/instructor-fixed-additions.js';
+import { autoTravelApplies, computeAutoTravel, hasManualTravel, MANUAL_TRAVEL_EXPENSE_TYPES } from '../services/auto-travel.js';
 import { companyFixedCostForMonth } from '../services/company-fixed-costs.js';
 import { roundMoney } from '../utils/revenue.js';
 import {
@@ -164,6 +165,8 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
             isOnline: true,
             type: true,
             durationMinutes: true,
+            instructorId: true,
+            instructorTravelPerDay: true,
             _count: {
               select: {
                 registrations: {
@@ -287,6 +290,37 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
       return payment;
     }
 
+    // Adds automatic cycle travel (services/auto-travel.ts) to each meeting's month bucket.
+    function addAutoTravel(
+      meetings: any[],
+      bucketFor: (meeting: any) => MonthlyData | undefined,
+    ): void {
+      const auto = computeAutoTravel(meetings.map((m) => ({
+        id: m.id,
+        cycleId: m.cycleId,
+        instructorId: m.instructorId,
+        scheduledDate: m.scheduledDate,
+        startTime: m.startTime,
+        activityType: m.activityType ?? m.cycle?.activityType ?? null,
+        isOnline: m.cycle?.isOnline,
+        cycleInstructorId: m.cycle?.instructorId,
+        travelPerDay: m.cycle?.instructorTravelPerDay,
+        hasManualTravel: hasManualTravel(m.expenses),
+      })));
+      for (const m of meetings) {
+        const amount = auto.get(m.id);
+        if (!amount) continue;
+        const data = bucketFor(m);
+        if (data) data.meetingExpenses += amount;
+      }
+    }
+
+    // Manual travel/taxi rows already entered on not-yet-held meetings (e.g. pre-filled travel).
+    const manualTravelAmount = (meeting: any): number =>
+      (meeting.expenses ?? [])
+        .filter((e: any) => MANUAL_TRAVEL_EXPENSE_TYPES.has(e.type))
+        .reduce((sum: number, e: any) => sum + toNumber(e.amount), 0);
+
     // Aggregate meeting data
     for (const meeting of historicalMeetings) {
       const monthKey = getMonthKey(new Date(meeting.scheduledDate));
@@ -302,6 +336,9 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
         }
       }
     }
+
+    // Automatic cycle travel (once per frontal work day) on days without manual travel rows
+    addAutoTravel(historicalMeetings, (m) => historicalByMonth.get(getMonthKey(new Date(m.scheduledDate))));
 
     // Distribute cycle expenses across meetings
     for (const cycleExpense of historicalCycleExpenses) {
@@ -462,6 +499,9 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
             ratePrivate: true,
           },
         },
+        expenses: {
+          where: { status: 'approved', type: { in: ['travel', 'taxi'] } },
+        },
       },
     });
 
@@ -505,8 +545,10 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
 
         currentMonthData.revenue           += estRevenue;
         currentMonthData.instructorPayments += estPayment;
+        currentMonthData.meetingExpenses    += manualTravelAmount(meeting);
         currentMonthData.meetingCount       += 1;
       }
+      addAutoTravel(currentMonthScheduled, () => currentMonthData);
 
       // Recalculate totals for current month
       currentMonthData.totalExpenses =
@@ -565,6 +607,9 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
             rateOnline: true,
             ratePrivate: true,
           },
+        },
+        expenses: {
+          where: { status: 'approved', type: { in: ['travel', 'taxi'] } },
         },
       },
     });
@@ -635,11 +680,23 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
 
         data.revenue += estimatedRevenue;
         data.instructorPayments += estimatedPayment;
+        data.meetingExpenses += manualTravelAmount(meeting);
         data.meetingCount += 1;
+
+        // Travel is known exactly when the cycle sets travel or the meeting already has a travel
+        // row — don't add the historical travel average on top of it.
+        const travelKnown = meeting.expenses.length > 0 || autoTravelApplies({
+          instructorId: meeting.instructorId,
+          cycleInstructorId: cycle.instructorId,
+          activityType,
+          isOnline: cycle.isOnline,
+          travelPerDay: cycle.instructorTravelPerDay,
+        });
 
         // Apply expense patterns from historical data
         const cyclePatterns = Array.from(expensePatterns.values())
-          .filter(p => p.cycleId === meeting.cycle.id);
+          .filter(p => p.cycleId === meeting.cycle.id)
+          .filter(p => !(travelKnown && MANUAL_TRAVEL_EXPENSE_TYPES.has(p.type)));
         
         for (const pattern of cyclePatterns) {
           // Apply pattern based on frequency
@@ -649,6 +706,8 @@ forecastRouter.get('/', managerOrAdmin, async (req, res, next) => {
         }
       }
     }
+
+    addAutoTravel(futureMeetings, (m) => forecastByMonth.get(getMonthKey(new Date(m.scheduledDate))));
 
     // Add cycle-level expenses to forecast
     const forecastCycles = new Set(futureMeetings.map(m => m.cycle.id));

@@ -157,6 +157,7 @@ const cycleBaseSchema = z.object({
   revenueIncludesVat: z.boolean().optional().nullable().default(false),
   instructorPaymentMode: z.enum(['hourly', 'daily']).default('hourly'),
   instructorDailyRate: z.number().nonnegative().optional().nullable(),
+  instructorTravelPerDay: z.number().nonnegative().optional().nullable(),
   studentCount: z.number().int().nonnegative().optional().nullable(),
   maxStudents: z.number().int().nonnegative().optional().nullable(),
   minimumStudentsThreshold: z.number().int().nonnegative().optional().nullable(),

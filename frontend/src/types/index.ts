@@ -303,6 +303,7 @@ export interface Cycle {
   revenueIncludesVat?: boolean | null;
   instructorPaymentMode?: InstructorPaymentMode;
   instructorDailyRate?: number | null;
+  instructorTravelPerDay?: number | string | null; // ₪ to the cycle's instructor per frontal work day
   studentCount?: number;
   maxStudents?: number;
   minimumStudentsThreshold?: number | null;

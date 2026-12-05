@@ -66,6 +66,8 @@ export const updateMeetingSchema = z.object({
   revenue: z.number().nonnegative().optional(),
   instructorPayment: z.number().nonnegative().optional(),
   profit: z.number().optional(),
+  // Billing units for unit-billed cycles; null = back to the cycle default.
+  billingUnits: z.number().nonnegative().optional().nullable(),
   videoProvider: z.enum(['zoom', 'google_meet']).optional(),
   zoomMeetingId: z.string().optional().nullable(),
   zoomJoinUrl: z.string().url().optional().nullable(),

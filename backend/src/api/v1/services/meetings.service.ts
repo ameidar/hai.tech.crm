@@ -14,7 +14,7 @@ import {
   CompleteMeetingInput,
   CancelMeetingInput,
 } from '../validators/meetings.js';
-import { meetingRevenueForCycle } from '../../../utils/revenue.js';
+import { fixedMeetingRevenue, meetingRevenueForMeeting, usesBillingUnits } from '../../../utils/revenue.js';
 import { syncCycleEndDate } from '../../../utils/cycle-sync.js';
 import { assertTentativeMeetingStatusChange } from '../../../services/tentative-cycles.js';
 import {
@@ -123,7 +123,10 @@ export class MeetingsService {
 
     // Handle status change to completed - calculate financials
     if (data.status === 'completed' && existing.status !== 'completed') {
-      const financials = await this.calculateMeetingFinancials(existing);
+      const financials = await this.calculateMeetingFinancials({
+        ...existing,
+        billingUnits: data.billingUnits !== undefined ? data.billingUnits : (existing as any).billingUnits,
+      });
       data.revenue = financials.revenue;
       data.instructorPayment = financials.instructorPayment;
       data.profit = financials.profit;
@@ -159,6 +162,19 @@ export class MeetingsService {
       data.revenue = 0;
       data.instructorPayment = 0;
       data.profit = 0;
+    }
+
+    // Billing units edited by hand (unit-billed institutional cycles): revenue follows
+    // units × unit price, also retroactively. Duration/instructor pay are untouched.
+    if (data.billingUnits !== undefined && data.revenue === undefined) {
+      const cycle = await this.repository.getCycleWithInstructor(existing.cycleId);
+      const effectiveStatus = data.status ?? existing.status;
+      const effectiveNature = data.nature ?? (existing as any).nature;
+      if (cycle && usesBillingUnits(cycle) && !['cancelled', 'postponed'].includes(String(effectiveStatus)) && effectiveNature !== 'no_revenue') {
+        const newRevenue = fixedMeetingRevenue(cycle, { billingUnits: data.billingUnits });
+        data.revenue = newRevenue;
+        data.profit = Number((existing as any).profit ?? 0) + (newRevenue - Number((existing as any).revenue ?? 0));
+      }
     }
 
     const meeting = await this.repository.update(id, data, req?.user?.userId);
@@ -315,13 +331,14 @@ export class MeetingsService {
     endTime: Date;
     activityType: string | null;
     nature?: string | null;
+    billingUnits?: unknown;
   }) {
     const cycle = await this.repository.getCycleWithInstructor(meeting.cycleId);
     if (!cycle) {
       return { revenue: 0, instructorPayment: 0, profit: 0 };
     }
 
-    const revenue = meeting.nature === 'no_revenue' ? 0 : meetingRevenueForCycle(cycle);
+    const revenue = meetingRevenueForMeeting(cycle, meeting as { nature?: string | null; billingUnits?: any });
 
     const instructor = meeting.instructorId === cycle.instructorId
       ? cycle.instructor

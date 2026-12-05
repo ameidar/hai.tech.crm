@@ -33,6 +33,7 @@ export default function MeetingEditModal({
     scheduledDate: '',
     startTime: '',
     endTime: '',
+    billingUnits: '',
   });
   const [zoomJoinUrl, setZoomJoinUrl] = useState<string | null>(null);
   const [videoProvider, setVideoProvider] = useState<VideoMeetingProvider>('google_meet');
@@ -51,6 +52,7 @@ export default function MeetingEditModal({
         scheduledDate: meeting.scheduledDate ? new Date(meeting.scheduledDate).toISOString().split('T')[0] : '',
         startTime: formatTime(meeting.startTime),
         endTime: formatTime(meeting.endTime),
+        billingUnits: meeting.billingUnits != null ? String(Number(meeting.billingUnits)) : '',
       });
       setZoomJoinUrl(meeting.zoomJoinUrl || null);
       setVideoProvider(meeting.videoProvider || 'google_meet');
@@ -101,8 +103,18 @@ export default function MeetingEditModal({
       scheduledDate: formData.scheduledDate,
       startTime: formData.startTime,
       endTime: formData.endTime,
+      // Billing units: sent only when edited; empty = back to the cycle default.
+      ...(unitBilled && formData.billingUnits !== initialBillingUnits
+        ? { billingUnits: formData.billingUnits.trim() === '' ? null : Number(formData.billingUnits) }
+        : {}),
     });
   };
+
+  const unitPrice = Number(meeting?.cycle?.billingUnitPrice ?? 0);
+  const unitBilled = meeting?.cycle?.type === 'institutional_fixed' && unitPrice > 0;
+  const initialBillingUnits = meeting?.billingUnits != null ? String(Number(meeting.billingUnits)) : '';
+  const cycleUnits = Number(meeting?.cycle?.billingUnitsPerMeeting ?? 0) || 1;
+  const effectiveUnits = formData.billingUnits.trim() === '' ? cycleUnits : Number(formData.billingUnits);
 
   if (!meeting) return null;
 
@@ -172,6 +184,28 @@ export default function MeetingEditModal({
             </p>
           )}
         </div>
+
+        {/* Billing units — unit-billed institutional cycles only. Independent of duration. */}
+        {unitBilled && (
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              יחידות לחיוב{meeting.cycle?.billingUnitLabel ? ` (${meeting.cycle.billingUnitLabel})` : ''}
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.25"
+              value={formData.billingUnits}
+              placeholder={`ברירת מחדל של המחזור: ${cycleUnits}`}
+              onChange={(e) => setFormData({ ...formData, billingUnits: e.target.value })}
+              className="input w-full"
+            />
+            <p className="mt-1 text-xs text-gray-500">
+              הכנסה: {effectiveUnits} × ₪{unitPrice.toLocaleString('he-IL')} = ₪{(effectiveUnits * unitPrice).toLocaleString('he-IL')}.
+              שינוי שעות הפגישה לא משנה את היחידות (רק את תשלום המדריך).
+            </p>
+          </div>
+        )}
 
         {/* Video meeting — show when online */}
         {formData.activityType === 'online' && (

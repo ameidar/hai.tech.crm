@@ -1,3 +1,4 @@
+import { meetingBillingUnits, usesBillingUnits } from '../utils/revenue.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../utils/prisma.js';
 import { createDocument, previewDocument, createDraftDocument, deleteDraftDocument, getMorningDocument, searchMorningDocuments, closeMorningDocument, DOCUMENT_TYPES, PAYMENT_TYPES } from './morning/documents.js';
@@ -132,7 +133,7 @@ async function computeBillingLines(
             },
           ],
         },
-        select: { id: true, scheduledDate: true },
+        select: { id: true, scheduledDate: true, billingUnits: true },
       },
       registrations: {
         select: { registrationDate: true, cancellationDate: true, status: true, deletedAt: true },
@@ -206,7 +207,13 @@ async function computeBillingLines(
     let descriptionDetail = '';
     let studentCount = cycle.studentCount ?? 0;
 
-    if (cycle.type === 'institutional_fixed') {
+    if (cycle.type === 'institutional_fixed' && usesBillingUnits(cycle)) {
+      // Billed per unit (academic hour / hour / 75 min…): qty = Σ meeting units.
+      unitPrice = Number(cycle.billingUnitPrice ?? 0);
+      quantity = Math.round(cycle.meetings.reduce((sum, m) => sum + meetingBillingUnits(cycle, m), 0) * 100) / 100;
+      const unitLabel = cycle.billingUnitLabel?.trim() || 'יחידות';
+      descriptionDetail = `${quantity.toLocaleString('he-IL')} ${unitLabel} × ${unitPrice.toLocaleString('he-IL')} ₪ (${completedMeetings} פגישות)`;
+    } else if (cycle.type === 'institutional_fixed') {
       unitPrice = Number(cycle.meetingRevenue ?? 0);
       quantity = completedMeetings;
       descriptionDetail = `${completedMeetings} פגישות × ${unitPrice.toLocaleString('he-IL')} ₪`;

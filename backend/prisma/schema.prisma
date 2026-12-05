@@ -954,6 +954,13 @@ model Cycle {
   // cycle runs vs. where the instructor lives). Null/0 = no travel. Substitutes get none
   // automatically. Computed at report/forecast time — see services/auto-travel.ts.
   instructorTravelPerDay   Decimal?     @map("instructor_travel_per_day") @db.Decimal(10, 2)
+  // Billing units (institutional_fixed only): the client is billed per unit — an academic hour,
+  // a full hour, 75 minutes, a 3-hour fair... When billingUnitPrice is set, meeting revenue =
+  // units × billingUnitPrice and meetingRevenue is kept = billingUnitsPerMeeting × billingUnitPrice.
+  billingUnitLabel         String?      @map("billing_unit_label")       // e.g. "שעה אקדמית"
+  billingUnitMinutes       Int?         @map("billing_unit_minutes")     // informational, e.g. 45
+  billingUnitPrice         Decimal?     @map("billing_unit_price") @db.Decimal(10, 2)
+  billingUnitsPerMeeting   Decimal?     @map("billing_units_per_meeting") @db.Decimal(10, 2)
   studentCount             Int?         @map("student_count")
   maxStudents              Int?         @map("max_students")
   minimumStudentsThreshold Int?         @map("minimum_students_threshold")
@@ -1063,6 +1070,10 @@ model Meeting {
   statusUpdatedAt           DateTime?     @map("status_updated_at")
   statusUpdatedById         String?       @map("status_updated_by")
   revenue                   Decimal       @default(0) @db.Decimal(10, 2)
+  // Billing units charged for this meeting (e.g. 3 academic hours). Null = the cycle's
+  // billingUnitsPerMeeting. Independent of the meeting's duration (which drives instructor pay);
+  // changed only manually. See utils/revenue.ts (billing units).
+  billingUnits              Decimal?      @map("billing_units") @db.Decimal(10, 2)
   instructorPayment         Decimal       @default(0) @map("instructor_payment") @db.Decimal(10, 2)
   profit                    Decimal       @default(0) @db.Decimal(10, 2)
   negativeProfitAlertSentAt DateTime?     @map("negative_profit_alert_sent_at")

@@ -1,3 +1,4 @@
+import BillingUnitsFields, { billingUnitsFromCycle, billingUnitsPayload, emptyBillingUnits } from '../components/BillingUnitsFields';
 import { useState, useMemo, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCcw, Calendar, Users, Clock, Edit, Trash2, Search, X, Check, CheckSquare, Square, ArrowUpDown, ArrowUp, ArrowDown, Filter, Columns, Download } from 'lucide-react';
@@ -987,6 +988,7 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
     instructorPaymentMode: 'hourly' as InstructorPaymentMode,
     instructorDailyRate: 0,
     instructorTravelPerDay: '',
+    ...emptyBillingUnits,
     studentCount: 0,
     maxStudents: 15,
     minimumStudentsThreshold: 0,
@@ -1060,6 +1062,7 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
       instructorPaymentMode: formData.instructorPaymentMode,
       instructorDailyRate: formData.instructorPaymentMode === 'daily' ? Number(formData.instructorDailyRate) : null,
       instructorTravelPerDay: formData.instructorTravelPerDay === '' ? null : Number(formData.instructorTravelPerDay),
+      ...billingUnitsPayload(formData, String(formData.type)),
       studentCount: formData.type === 'institutional_per_child' && studentCountValue > 0 ? studentCountValue : undefined,
       maxStudents: maxStudentsValue > 0 ? maxStudentsValue : undefined,
       minimumStudentsThreshold: minimumStudentsThresholdValue > 0 ? minimumStudentsThresholdValue : null,
@@ -1225,6 +1228,15 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
           />
           <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום פרונטלי של המחזור, לא לכל מפגש. מחליף לא מקבל אוטומטית.</p>
         </div>
+
+        {formData.type === 'institutional_fixed' && (
+          <div className="col-span-full">
+            <BillingUnitsFields
+              value={formData}
+              onChange={(next) => setFormData({ ...formData, ...next })}
+            />
+          </div>
+        )}
       </div>
 
       <div className="border-t pt-4">
@@ -1517,6 +1529,7 @@ function CycleEditForm({ cycle, courses, branches, instructors, onSubmit, onCanc
     instructorPaymentMode: (cycle.instructorPaymentMode || 'hourly') as InstructorPaymentMode,
     instructorDailyRate: cycle.instructorDailyRate || 0,
     instructorTravelPerDay: cycle.instructorTravelPerDay != null ? String(Number(cycle.instructorTravelPerDay)) : '',
+    ...billingUnitsFromCycle(cycle),
     studentCount: cycle.studentCount || 0,
     maxStudents: cycle.maxStudents || 15,
     minimumStudentsThreshold: cycle.minimumStudentsThreshold || 0,
@@ -1590,6 +1603,7 @@ function CycleEditForm({ cycle, courses, branches, instructors, onSubmit, onCanc
       instructorPaymentMode: formData.instructorPaymentMode,
       instructorDailyRate: formData.instructorPaymentMode === 'daily' ? Number(formData.instructorDailyRate) : null,
       instructorTravelPerDay: formData.instructorTravelPerDay === '' ? null : Number(formData.instructorTravelPerDay),
+      ...billingUnitsPayload(formData, String(formData.type)),
       studentCount: formData.type === 'institutional_per_child' && studentCountValue > 0 ? studentCountValue : undefined,
       maxStudents: maxStudentsValue > 0 ? maxStudentsValue : undefined,
       minimumStudentsThreshold: minimumStudentsThresholdValue > 0 ? minimumStudentsThresholdValue : null,
@@ -1749,6 +1763,15 @@ function CycleEditForm({ cycle, courses, branches, instructors, onSubmit, onCanc
           />
           <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום פרונטלי של המחזור, לא לכל מפגש. מחליף לא מקבל אוטומטית.</p>
         </div>
+
+        {formData.type === 'institutional_fixed' && (
+          <div className="col-span-full">
+            <BillingUnitsFields
+              value={formData}
+              onChange={(next) => setFormData({ ...formData, ...next })}
+            />
+          </div>
+        )}
       </div>
 
       <div className="border-t pt-4">

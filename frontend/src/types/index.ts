@@ -304,6 +304,10 @@ export interface Cycle {
   instructorPaymentMode?: InstructorPaymentMode;
   instructorDailyRate?: number | null;
   instructorTravelPerDay?: number | string | null; // ₪ to the cycle's instructor per frontal work day
+  billingUnitLabel?: string | null;
+  billingUnitMinutes?: number | null;
+  billingUnitPrice?: number | string | null;
+  billingUnitsPerMeeting?: number | string | null;
   studentCount?: number;
   maxStudents?: number;
   minimumStudentsThreshold?: number | null;
@@ -351,6 +355,7 @@ export interface Meeting {
   nature: MeetingNature;
   statusUpdatedAt?: string;
   statusUpdatedById?: string;
+  billingUnits?: number | string | null; // unit-billed cycles; null = cycle default
   revenue: number;
   instructorPayment: number;
   profit: number;

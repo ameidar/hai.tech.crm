@@ -2,7 +2,10 @@
 // full hour, 75 min, a 3-hour fair…), independent of the meeting duration that drives
 // instructor pay. Leave the unit price empty to keep billing per meeting.
 
+import { useOrderLines } from './OrderUnitsPanel';
+
 export interface BillingUnitsForm {
+  orderLineId: string;
   billingUnitLabel: string;
   billingUnitMinutes: string;
   billingUnitPrice: string;
@@ -20,6 +23,7 @@ type Num = number | string | null | undefined;
 const str = (v: Num) => (v == null || v === '' ? '' : String(Number(v)));
 
 export const emptyBillingUnits: BillingUnitsForm = {
+  orderLineId: '',
   billingUnitLabel: '',
   billingUnitMinutes: '',
   billingUnitPrice: '',
@@ -27,12 +31,14 @@ export const emptyBillingUnits: BillingUnitsForm = {
 };
 
 export function billingUnitsFromCycle(cycle: {
+  orderLineId?: string | null;
   billingUnitLabel?: string | null;
   billingUnitMinutes?: Num;
   billingUnitPrice?: Num;
   billingUnitsPerMeeting?: Num;
 }): BillingUnitsForm {
   return {
+    orderLineId: cycle.orderLineId ?? '',
     billingUnitLabel: cycle.billingUnitLabel ?? '',
     billingUnitMinutes: str(cycle.billingUnitMinutes),
     billingUnitPrice: str(cycle.billingUnitPrice),
@@ -45,6 +51,7 @@ export function billingUnitsPayload(form: BillingUnitsForm, cycleType: string) {
   if (cycleType !== 'institutional_fixed') return {};
   const num = (v: string) => (v.trim() === '' ? null : Number(v));
   return {
+    orderLineId: form.orderLineId || null,
     billingUnitLabel: form.billingUnitLabel.trim() || null,
     billingUnitMinutes: num(form.billingUnitMinutes),
     billingUnitPrice: num(form.billingUnitPrice),
@@ -55,10 +62,14 @@ export function billingUnitsPayload(form: BillingUnitsForm, cycleType: string) {
 export default function BillingUnitsFields({
   value,
   onChange,
+  orderId,
 }: {
   value: BillingUnitsForm;
   onChange: (next: BillingUnitsForm) => void;
+  orderId?: string | null;
 }) {
+  const { data: orderLines = [] } = useOrderLines(orderId || null);
+  const linked = !!value.orderLineId;
   const preset = PRESETS.find((p) => p.label === value.billingUnitLabel);
   const price = Number(value.billingUnitPrice);
   const units = Number(value.billingUnitsPerMeeting) || 1;
@@ -71,10 +82,38 @@ export default function BillingUnitsFields({
         גבייה מהלקוח לפי יחידה (שעה אקדמית, שעה, 75 דק׳…) ולא לפי פגישה. משך הפגישה בדקות נשאר לתשלום המדריך.
         להשאיר מחיר ריק כדי להמשיך לחייב לפי פגישה.
       </p>
+      {orderLines.length > 0 && (
+        <div className="mb-3 max-w-md">
+          <label className="form-label">שורת הזמנה</label>
+          <select
+            className="form-input"
+            value={value.orderLineId}
+            onChange={(e) => {
+              const line = orderLines.find((l) => l.id === e.target.value);
+              if (!line) { set({ orderLineId: '' }); return; }
+              set({
+                orderLineId: line.id,
+                billingUnitLabel: line.label,
+                billingUnitMinutes: line.unitMinutes != null ? String(line.unitMinutes) : '',
+                billingUnitPrice: String(Number(line.unitPrice)),
+              });
+            }}
+          >
+            <option value="">ללא שיוך לשורה</option>
+            {orderLines.map((l) => (
+              <option key={l.id} value={l.id}>
+                {Number(l.quantity).toLocaleString('he-IL')} {l.label} × ₪{Number(l.unitPrice).toLocaleString('he-IL')}
+              </option>
+            ))}
+          </select>
+          {linked && <p className="text-xs text-gray-500 mt-1">סוג היחידה והמחיר נלקחים משורת ההזמנה. ניצול השורה מוצג בדף ההזמנה.</p>}
+        </div>
+      )}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div>
           <label className="form-label">סוג יחידה</label>
           <select
+            disabled={linked}
             className="form-input"
             value={preset ? preset.label : value.billingUnitLabel ? '__custom' : ''}
             onChange={(e) => {
@@ -115,6 +154,7 @@ export default function BillingUnitsFields({
             type="number"
             min="0"
             step="0.01"
+            disabled={linked}
             className="form-input"
             placeholder="ללא – חיוב לפי פגישה"
             value={value.billingUnitPrice}

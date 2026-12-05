@@ -4,6 +4,7 @@
 // payment recalculation, future-meeting cancellation, audit) are identical in both.
 
 import { applyBillingUnitsToCycle, syncedMeetingRevenue, touchesBillingUnits } from './billing-units.js';
+import { orderUsageWarningForCycle, resolveCycleOrderLine } from './order-usage.js';
 import type { Request } from 'express';
 import { prisma } from '../utils/prisma.js';
 import { resolveSendParentReminders } from './reminder-eligibility.js';
@@ -304,6 +305,11 @@ export async function createCycle(body: unknown, req?: Request) {
       endDate = result.endDate;
     }
 
+    // Linked order line: its unit label/minutes/price become the cycle's billing units.
+    if (data.orderLineId) {
+      Object.assign(data, await resolveCycleOrderLine(data.orderLineId, data.institutionalOrderId));
+    }
+
     const createData: any = {
       name: data.name,
       courseId: data.courseId,
@@ -329,6 +335,7 @@ export async function createCycle(body: unknown, req?: Request) {
       billingUnitMinutes: data.billingUnitMinutes,
       billingUnitPrice: data.billingUnitPrice,
       billingUnitsPerMeeting: data.billingUnitsPerMeeting,
+      orderLineId: data.orderLineId ?? null,
       studentCount: data.studentCount,
       maxStudents: data.maxStudents,
       minimumStudentsThreshold: data.minimumStudentsThreshold,
@@ -375,7 +382,8 @@ export async function createCycle(body: unknown, req?: Request) {
       req,
     });
 
-    return cycle;
+    // Over-order warning (never blocks) when the new cycle pushes its order past what was ordered.
+    return { ...cycle, orderUsageWarning: await orderUsageWarningForCycle(cycle.id) };
 }
 
 /**
@@ -419,6 +427,12 @@ export async function updateCycle(id: string, body: unknown, req?: Request) {
     }
 
     const updateData: any = { ...data };
+
+    // Linking an order line copies its unit label/minutes/price onto the cycle.
+    if (data.orderLineId) {
+      const orderId = data.institutionalOrderId !== undefined ? data.institutionalOrderId : existingCycle.institutionalOrderId;
+      Object.assign(updateData, await resolveCycleOrderLine(data.orderLineId, orderId));
+    }
     
     if (data.startDate) updateData.startDate = new Date(data.startDate);
     if (data.endDate) updateData.endDate = new Date(data.endDate);
@@ -592,5 +606,5 @@ export async function updateCycle(id: string, body: unknown, req?: Request) {
       await confirmTentativeMeetings(id, req);
     }
 
-    return cycle;
+    return { ...cycle, orderUsageWarning: await orderUsageWarningForCycle(id) };
 }

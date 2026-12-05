@@ -24,6 +24,7 @@ import {
   type InstitutionalOrderData,
 } from '../hooks/useApi';
 import PageHeader from '../components/ui/PageHeader';
+import OrderUnitsPanel from '../components/OrderUnitsPanel';
 import Loading from '../components/ui/Loading';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
@@ -286,6 +287,9 @@ export default function InstitutionalOrderDetail() {
               <Field label="מחזורים מקושרים" value={order._count?.cycles != null ? <span className="inline-flex items-center gap-1"><RefreshCcw size={13} className="text-gray-400" />{order._count.cycles}</span> : '-'} />
             </div>
           </div>
+
+          {/* Order consumption: money + order lines (billing units) */}
+          <OrderUnitsPanel orderId={order.id} canEdit />
 
           {/* Linked cycles */}
           <div className="card lg:col-span-3">

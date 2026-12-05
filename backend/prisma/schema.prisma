@@ -694,6 +694,29 @@ model PayingBody {
   @@map("paying_bodies")
 }
 
+// A line of an institutional order: a billing unit type, the ordered quantity and its price,
+// e.g. "30 שעות אקדמיות × ₪250". Cycles (and single meetings) are linked to a line so the
+// order can track used / reserved / available units per line. Orders without lines are
+// tracked by money only (see services/order-usage.ts).
+model InstitutionalOrderLine {
+  id                   String    @id @default(uuid())
+  institutionalOrderId String    @map("institutional_order_id")
+  label                String // unit name, e.g. "שעה אקדמית"
+  unitMinutes          Int?      @map("unit_minutes")
+  unitPrice            Decimal   @map("unit_price") @db.Decimal(10, 2)
+  quantity             Decimal   @db.Decimal(10, 2) // ordered units
+  notes                String?
+  sortOrder            Int       @default(0) @map("sort_order")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+  deletedAt            DateTime? @map("deleted_at")
+
+  institutionalOrder InstitutionalOrder @relation(fields: [institutionalOrderId], references: [id], onDelete: Cascade)
+
+  @@index([institutionalOrderId])
+  @@map("institutional_order_lines")
+}
+
 model InstitutionalOrder {
   id                    String         @id @default(uuid())
   branchId              String?        @map("branch_id")
@@ -738,6 +761,7 @@ model InstitutionalOrder {
   monthlyAmounts           Json?    @map("monthly_amounts")
   monthlyAmountsIncludeVat Boolean  @default(true) @map("monthly_amounts_include_vat")
   createdBy             String?        @map("created_by")
+  lines                 InstitutionalOrderLine[]
   createdAt             DateTime       @default(now()) @map("created_at")
   updatedAt             DateTime       @updatedAt @map("updated_at")
 
@@ -961,6 +985,8 @@ model Cycle {
   billingUnitMinutes       Int?         @map("billing_unit_minutes")     // informational, e.g. 45
   billingUnitPrice         Decimal?     @map("billing_unit_price") @db.Decimal(10, 2)
   billingUnitsPerMeeting   Decimal?     @map("billing_units_per_meeting") @db.Decimal(10, 2)
+  // Order line this cycle consumes (its unit label/minutes/price are copied onto the cycle).
+  orderLineId              String?      @map("order_line_id")
   studentCount             Int?         @map("student_count")
   maxStudents              Int?         @map("max_students")
   minimumStudentsThreshold Int?         @map("minimum_students_threshold")
@@ -1074,6 +1100,11 @@ model Meeting {
   // billingUnitsPerMeeting. Independent of the meeting's duration (which drives instructor pay);
   // changed only manually. See utils/revenue.ts (billing units).
   billingUnits              Decimal?      @map("billing_units") @db.Decimal(10, 2)
+  // Order-line override for this meeting (activity of another kind inside the same cycle).
+  // Null = the cycle's orderLineId. billingUnitPrice snapshots that line's unit price so every
+  // revenue path (which loads the meeting's scalars) prices the meeting correctly.
+  orderLineId               String?       @map("order_line_id")
+  billingUnitPrice          Decimal?      @map("billing_unit_price") @db.Decimal(10, 2)
   instructorPayment         Decimal       @default(0) @map("instructor_payment") @db.Decimal(10, 2)
   profit                    Decimal       @default(0) @db.Decimal(10, 2)
   negativeProfitAlertSentAt DateTime?     @map("negative_profit_alert_sent_at")

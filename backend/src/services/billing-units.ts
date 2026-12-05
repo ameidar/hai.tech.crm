@@ -1,8 +1,9 @@
 import { prisma } from '../utils/prisma.js';
+import { billedMeetingIds } from './billed-meetings.js';
 import { billingUnitsMeetingRevenue, fixedMeetingRevenue, roundMoney, usesBillingUnits } from '../utils/revenue.js';
 
 /** Cycle fields that configure billing units. */
-export const BILLING_UNIT_FIELDS = ['billingUnitLabel', 'billingUnitMinutes', 'billingUnitPrice', 'billingUnitsPerMeeting'] as const;
+export const BILLING_UNIT_FIELDS = ['billingUnitLabel', 'billingUnitMinutes', 'billingUnitPrice', 'billingUnitsPerMeeting', 'orderLineId'] as const;
 
 export const touchesBillingUnits = (data: Record<string, unknown> | null | undefined): boolean =>
   !!data && BILLING_UNIT_FIELDS.some((k) => data[k] !== undefined);
@@ -20,17 +21,21 @@ export function syncedMeetingRevenue<T extends { type?: string | null; meetingRe
 
 /**
  * After a cycle's billing-unit configuration changed: keep cycle.meetingRevenue in sync and
- * re-price its meetings (scheduled, tentative and already-held — retro corrections are allowed)
- * as units × unit price, honoring each meeting's own billingUnits. Cancelled/postponed and
- * no_revenue meetings are left at 0. No-op for cycles that don't bill by units.
+ * re-price its meetings (scheduled, tentative and already-held) as units × unit price, honoring
+ * each meeting's own billingUnits / order-line price. Meetings already billed (issued period)
+ * are NOT changed silently — they are skipped and must be fixed per meeting with confirmation.
+ * Cancelled/postponed and no_revenue meetings are left at 0.
  */
 export async function applyBillingUnitsToCycle(cycleId: string): Promise<number> {
   const cycle = await prisma.cycle.findUnique({ where: { id: cycleId } });
-  if (!cycle || !usesBillingUnits(cycle)) return 0;
+  if (!cycle || cycle.type !== 'institutional_fixed') return 0;
+  const cycleUnitBilled = usesBillingUnits(cycle);
 
-  const perMeeting = billingUnitsMeetingRevenue(cycle);
-  if (Number(cycle.meetingRevenue ?? 0) !== perMeeting) {
-    await prisma.cycle.update({ where: { id: cycleId }, data: { meetingRevenue: perMeeting } });
+  if (cycleUnitBilled) {
+    const perMeeting = billingUnitsMeetingRevenue(cycle);
+    if (Number(cycle.meetingRevenue ?? 0) !== perMeeting) {
+      await prisma.cycle.update({ where: { id: cycleId }, data: { meetingRevenue: perMeeting } });
+    }
   }
 
   const meetings = await prisma.meeting.findMany({
@@ -39,12 +44,16 @@ export async function applyBillingUnitsToCycle(cycleId: string): Promise<number>
       deletedAt: null,
       status: { in: ['scheduled', 'completed', 'tentative'] },
       nature: { not: 'no_revenue' },
+      // Without a cycle unit price only meetings priced by their own order line are unit-billed.
+      ...(cycleUnitBilled ? {} : { billingUnitPrice: { not: null } }),
     },
-    select: { id: true, revenue: true, profit: true, billingUnits: true },
+    select: { id: true, revenue: true, profit: true, billingUnits: true, billingUnitPrice: true },
   });
+  const billed = await billedMeetingIds(meetings.map((m) => m.id));
 
   let updated = 0;
   for (const m of meetings) {
+    if (billed.has(m.id)) continue;
     const revenue = fixedMeetingRevenue(cycle, m);
     const oldRevenue = Number(m.revenue ?? 0);
     if (revenue === oldRevenue) continue;

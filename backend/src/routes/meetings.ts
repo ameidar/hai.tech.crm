@@ -10,7 +10,8 @@ import { zoomService, getIsraelOffset } from '../services/zoom.js';
 import { googleMeetService } from '../services/google-meet.js';
 import { handleCycleCompletion } from '../services/cycle-completion.js';
 import { shouldAutoCompleteCycle, syncCycleProgress, syncCycleEndDate } from '../utils/cycle-sync.js';
-import { fixedMeetingRevenue, meetingRevenueFromRegistrations, revenueRegistrationCount, roundMoney, usesBillingUnits } from '../utils/revenue.js';
+import { fixedMeetingRevenue, meetingRevenueFromRegistrations, revenueRegistrationCount, roundMoney } from '../utils/revenue.js';
+import { assertBilledChangeConfirmed, logBilledMeetingChange, orderUsageWarningForCycle } from '../services/order-usage.js';
 import { assertCyclePeriodNotLocked, assertMeetingNotInIssuedPeriod } from '../services/billing-lock.js';
 import {
   calculateInstructorPayment,
@@ -480,7 +481,8 @@ meetingsRouter.post('/', operationsManagerOrAdmin, async (req, res, next) => {
     // Monthly-fixed orders: a new meeting changes the month's split.
     await syncMonthlyFixedForCycle(cycleId, [meeting.scheduledDate]);
 
-    res.status(201).json(meeting);
+    // Over-order warning for the cycle's institutional order (never blocks).
+    res.status(201).json({ ...meeting, orderUsageWarning: await orderUsageWarningForCycle(cycleId) });
   } catch (error) {
     next(error);
   }
@@ -538,6 +540,26 @@ meetingsRouter.put('/:id', async (req, res, next) => {
     }
 
     const updateData: any = { ...data };
+    delete updateData.confirmBilledChange;
+
+    // Billing units / order line edits — billed meetings need explicit confirmation (logged).
+    const billingEdit = data.billingUnits !== undefined || data.orderLineId !== undefined;
+    let billedBeforeEdit = false;
+    if (billingEdit && existingMeeting.cycle?.type === 'institutional_fixed') {
+      billedBeforeEdit = await assertBilledChangeConfirmed(id, data.confirmBilledChange);
+    }
+    if (data.orderLineId !== undefined) {
+      if (data.orderLineId) {
+        const line = await prisma.institutionalOrderLine.findFirst({ where: { id: data.orderLineId, deletedAt: null } });
+        if (!line || line.institutionalOrderId !== existingMeeting.cycle?.institutionalOrderId) {
+          throw new AppError(400, 'שורת ההזמנה לא שייכת להזמנה של המחזור');
+        }
+        updateData.billingUnitPrice = Number(line.unitPrice);
+      } else {
+        updateData.billingUnitPrice = null;
+      }
+      updateData.orderLineId = data.orderLineId || null;
+    }
 
     if (Object.prototype.hasOwnProperty.call(data, 'registrationId')) {
       updateData.registrationId = data.registrationId || null;
@@ -606,6 +628,7 @@ meetingsRouter.put('/:id', async (req, res, next) => {
               // Fixed meeting revenue — or billing units × unit price
               revenue = fixedMeetingRevenue(cycleData, {
                 billingUnits: updateData.billingUnits !== undefined ? updateData.billingUnits : existingMeeting.billingUnits,
+                billingUnitPrice: updateData.billingUnitPrice !== undefined ? updateData.billingUnitPrice : existingMeeting.billingUnitPrice,
               });
             }
           }
@@ -674,11 +697,14 @@ meetingsRouter.put('/:id', async (req, res, next) => {
     // Billing units edited by hand (unit-billed institutional cycles): revenue follows
     // units × unit price — also after the meeting was held/billed (retro corrections allowed).
     // Duration/instructor pay are untouched; units never change on their own.
-    if (data.billingUnits !== undefined && updateData.revenue === undefined && usesBillingUnits(existingMeeting.cycle)) {
+    if (billingEdit && updateData.revenue === undefined && existingMeeting.cycle?.type === 'institutional_fixed') {
       const effectiveStatus = data.status ?? existingMeeting.status;
       const effectiveNature = data.nature ?? existingMeeting.nature;
-      if (!['cancelled', 'postponed'].includes(String(effectiveStatus)) && effectiveNature !== 'no_revenue') {
-        const newRevenue = fixedMeetingRevenue(existingMeeting.cycle, { billingUnits: data.billingUnits });
+      if (!['cancelled', 'postponed'].includes(String(effectiveStatus))) {
+        const newRevenue = effectiveNature === 'no_revenue' ? 0 : fixedMeetingRevenue(existingMeeting.cycle, {
+          billingUnits: data.billingUnits !== undefined ? data.billingUnits : existingMeeting.billingUnits,
+          billingUnitPrice: updateData.billingUnitPrice !== undefined ? updateData.billingUnitPrice : existingMeeting.billingUnitPrice,
+        });
         updateData.revenue = newRevenue;
         updateData.profit = Number(existingMeeting.profit ?? 0) + (newRevenue - Number(existingMeeting.revenue ?? 0));
       }
@@ -767,6 +793,15 @@ meetingsRouter.put('/:id', async (req, res, next) => {
       newRecord: auditNewRecord,
       req,
     });
+
+    if (billedBeforeEdit) {
+      await logBilledMeetingChange(
+        id,
+        { billingUnits: existingMeeting.billingUnits, orderLineId: existingMeeting.orderLineId, revenue: existingMeeting.revenue },
+        { billingUnits: meeting.billingUnits, orderLineId: meeting.orderLineId, revenue: meeting.revenue },
+        req,
+      );
+    }
 
     res.json(meeting);
   } catch (error) {

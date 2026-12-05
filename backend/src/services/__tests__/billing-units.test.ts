@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const prismaMock = vi.hoisted(() => ({
-  billingPeriod: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+  billingPeriod: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), findMany: vi.fn() },
   billingPeriodLine: { deleteMany: vi.fn() },
   cycle: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   institutionalOrder: { findUnique: vi.fn() },
+  institutionalOrderLine: { findMany: vi.fn() },
+  billingPeriodMeeting: { findMany: vi.fn() },
   meeting: { findMany: vi.fn(), update: vi.fn() },
 }));
 
@@ -66,7 +68,23 @@ describe('billing units — revenue', () => {
 });
 
 describe('applyBillingUnitsToCycle', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.billingPeriodMeeting.findMany.mockResolvedValue([]);
+  });
+
+  it('skips meetings already billed (no silent change after billing)', async () => {
+    prismaMock.cycle.findUnique.mockResolvedValue({ id: 'c1', ...tiberias, meetingRevenue: 750 });
+    prismaMock.meeting.findMany.mockResolvedValueOnce([
+      { id: 'm1', revenue: 900, profit: 510, billingUnits: null },
+      { id: 'm2', revenue: 900, profit: 510, billingUnits: null },
+    ]);
+    prismaMock.billingPeriodMeeting.findMany.mockResolvedValue([{ meetingId: 'm1' }]);
+    prismaMock.meeting.findMany.mockResolvedValueOnce([]); // month lookup for m2
+    expect(await applyBillingUnitsToCycle('c1')).toBe(1);
+    expect(prismaMock.meeting.update).toHaveBeenCalledTimes(1);
+    expect(prismaMock.meeting.update).toHaveBeenCalledWith({ where: { id: 'm2' }, data: { revenue: 750, profit: 360 } });
+  });
 
   it('re-prices meetings by their units and keeps profit consistent', async () => {
     prismaMock.cycle.findUnique.mockResolvedValue({ id: 'c1', ...tiberias, meetingRevenue: 900 });
@@ -84,8 +102,11 @@ describe('applyBillingUnitsToCycle', () => {
 
   it('is a no-op for cycles that do not bill by units', async () => {
     prismaMock.cycle.findUnique.mockResolvedValue({ id: 'c1', type: 'institutional_fixed', meetingRevenue: 350 });
+    prismaMock.meeting.findMany.mockResolvedValueOnce([]);
     expect(await applyBillingUnitsToCycle('c1')).toBe(0);
-    expect(prismaMock.meeting.findMany).not.toHaveBeenCalled();
+    // Only meetings priced by their own order line are considered.
+    expect(prismaMock.meeting.findMany.mock.calls[0][0].where).toMatchObject({ billingUnitPrice: { not: null } });
+    expect(prismaMock.cycle.update).not.toHaveBeenCalled();
   });
 });
 
@@ -96,6 +117,21 @@ describe('generateBillingPeriod — unit-billed cycles', () => {
     prismaMock.billingPeriod.findFirst.mockResolvedValue(null);
     prismaMock.billingPeriod.create.mockImplementation(async ({ data }: any) => ({ id: 'p1', ...data }));
     prismaMock.institutionalOrder.findUnique.mockResolvedValue({ billingMode: 'per_meeting' });
+    prismaMock.institutionalOrderLine.findMany.mockResolvedValue([{ id: 'L2', label: 'יום יריד' }]);
+  });
+
+  it('splits a cycle with meetings on another order line by unit type', async () => {
+    prismaMock.cycle.findMany.mockResolvedValue([{
+      id: 'c1', name: 'טבריה', ...tiberias, studentCount: 0, revenueIncludesVat: false, registrations: [],
+      meetings: [
+        { id: 'm1', scheduledDate: new Date('2027-01-31T00:00:00Z'), billingUnits: null, billingUnitPrice: null, orderLineId: null },
+        { id: 'm2', scheduledDate: new Date('2027-01-10T00:00:00Z'), billingUnits: 1, billingUnitPrice: 1500, orderLineId: 'L2' },
+      ],
+    }]);
+    await generateBillingPeriod('order-1', '2027-01', '2027-01');
+    const line = prismaMock.billingPeriod.create.mock.calls[0][0].data.lines.create[0];
+    expect(line).toMatchObject({ quantity: 1, unitPrice: 2250, total: 2250 });
+    expect(line.description).toContain('3 שעות אקדמיות × 250 ₪ + 1 יום יריד × 1,500 ₪');
   });
 
   it('bills Σ units × unit price with the unit label', async () => {

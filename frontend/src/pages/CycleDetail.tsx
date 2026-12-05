@@ -3586,6 +3586,7 @@ function CycleQuickEditForm({ cycle, courses, branches, instructors, onSubmit, o
           <div className="col-span-full">
             <BillingUnitsFields
               value={formData}
+              orderId={formData.institutionalOrderId || cycle.institutionalOrderId}
               onChange={(next) => setFormData({ ...formData, ...next })}
             />
           </div>

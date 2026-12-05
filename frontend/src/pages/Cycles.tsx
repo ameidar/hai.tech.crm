@@ -1233,6 +1233,7 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
           <div className="col-span-full">
             <BillingUnitsFields
               value={formData}
+              orderId={formData.institutionalOrderId}
               onChange={(next) => setFormData({ ...formData, ...next })}
             />
           </div>
@@ -1768,6 +1769,7 @@ function CycleEditForm({ cycle, courses, branches, instructors, onSubmit, onCanc
           <div className="col-span-full">
             <BillingUnitsFields
               value={formData}
+              orderId={cycle.institutionalOrderId}
               onChange={(next) => setFormData({ ...formData, ...next })}
             />
           </div>

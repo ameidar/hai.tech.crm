@@ -68,6 +68,10 @@ export const updateMeetingSchema = z.object({
   profit: z.number().optional(),
   // Billing units for unit-billed cycles; null = back to the cycle default.
   billingUnits: z.number().nonnegative().optional().nullable(),
+  // Order-line override; null = back to the cycle's line.
+  orderLineId: z.string().min(1).optional().nullable(),
+  // Required to change billing units / line of an already-billed meeting.
+  confirmBilledChange: z.boolean().optional(),
   videoProvider: z.enum(['zoom', 'google_meet']).optional(),
   zoomMeetingId: z.string().optional().nullable(),
   zoomJoinUrl: z.string().url().optional().nullable(),

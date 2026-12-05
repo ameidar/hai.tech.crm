@@ -162,6 +162,7 @@ const cycleBaseSchema = z.object({
   billingUnitMinutes: z.number().int().positive().optional().nullable(),
   billingUnitPrice: z.number().nonnegative().optional().nullable(),
   billingUnitsPerMeeting: z.number().positive().optional().nullable(),
+  orderLineId: z.string().min(1).optional().nullable(),
   studentCount: z.number().int().nonnegative().optional().nullable(),
   maxStudents: z.number().int().nonnegative().optional().nullable(),
   minimumStudentsThreshold: z.number().int().nonnegative().optional().nullable(),
@@ -295,6 +296,10 @@ export const updateMeetingSchema = z.object({
   profit: z.number().optional(),
   // Billing units for unit-billed cycles; null = back to the cycle default.
   billingUnits: z.number().nonnegative().optional().nullable(),
+  // Order-line override for this meeting; null = back to the cycle's line.
+  orderLineId: z.string().min(1).optional().nullable(),
+  // Required to change billing units / line of a meeting that was already billed.
+  confirmBilledChange: z.boolean().optional(),
   scheduledDate: z.string().optional(),
   startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Time must be in HH:MM format').optional(),
   endTime: z.string().regex(/^\d{2}:\d{2}$/, 'Time must be in HH:MM format').optional(),

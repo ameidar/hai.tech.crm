@@ -64,6 +64,8 @@ type CycleRevenueLike = {
 type MeetingRevenueLike = {
   nature?: string | null;
   billingUnits?: Num;
+  // Unit price of the meeting's own order line (set when the meeting overrides the cycle's line).
+  billingUnitPrice?: Num;
 };
 
 // ─── Billing units ───────────────────────────────────────────────────────────
@@ -101,16 +103,26 @@ export function billingUnitsMeetingRevenue(cycle: CycleRevenueLike): number {
   return roundMoney((positive(cycle.billingUnitsPerMeeting) ?? 1) * (positive(cycle.billingUnitPrice) ?? 0));
 }
 
+/** Unit price for a meeting: its own order-line price, else the cycle's; null = not unit-billed. */
+export function meetingUnitPrice(
+  cycle: CycleRevenueLike,
+  meeting: MeetingRevenueLike | null | undefined,
+): number | null {
+  if (String(cycle.type || '') !== 'institutional_fixed') return null;
+  return nonNegative(meeting?.billingUnitPrice) ?? positive(cycle.billingUnitPrice);
+}
+
 /**
- * Revenue of one institutional_fixed meeting: units × unit price for unit-billed cycles,
- * otherwise the cycle's fixed meetingRevenue.
+ * Revenue of one institutional_fixed meeting: units × unit price for unit-billed meetings
+ * (cycle unit price, or the meeting's own order-line price), otherwise cycle.meetingRevenue.
  */
 export function fixedMeetingRevenue(
   cycle: CycleRevenueLike,
   meeting: MeetingRevenueLike | null | undefined,
 ): number {
-  if (usesBillingUnits(cycle)) {
-    return roundMoney(meetingBillingUnits(cycle, meeting) * (positive(cycle.billingUnitPrice) ?? 0));
+  const price = meetingUnitPrice(cycle, meeting);
+  if (price != null) {
+    return roundMoney(meetingBillingUnits(cycle, meeting) * price);
   }
   return Number(cycle.meetingRevenue || 0);
 }

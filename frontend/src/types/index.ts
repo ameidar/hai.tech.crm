@@ -304,6 +304,7 @@ export interface Cycle {
   instructorPaymentMode?: InstructorPaymentMode;
   instructorDailyRate?: number | null;
   instructorTravelPerDay?: number | string | null; // ₪ to the cycle's instructor per frontal work day
+  orderLineId?: string | null;
   billingUnitLabel?: string | null;
   billingUnitMinutes?: number | null;
   billingUnitPrice?: number | string | null;
@@ -356,6 +357,8 @@ export interface Meeting {
   statusUpdatedAt?: string;
   statusUpdatedById?: string;
   billingUnits?: number | string | null; // unit-billed cycles; null = cycle default
+  orderLineId?: string | null; // order-line override; null = the cycle's line
+  billingUnitPrice?: number | string | null; // price snapshot of the overriding line
   revenue: number;
   instructorPayment: number;
   profit: number;

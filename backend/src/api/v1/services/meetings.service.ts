@@ -14,7 +14,8 @@ import {
   CompleteMeetingInput,
   CancelMeetingInput,
 } from '../validators/meetings.js';
-import { fixedMeetingRevenue, meetingRevenueForMeeting, usesBillingUnits } from '../../../utils/revenue.js';
+import { fixedMeetingRevenue, meetingRevenueForMeeting } from '../../../utils/revenue.js';
+import { assertBilledChangeConfirmed, logBilledMeetingChange } from '../../../services/order-usage.js';
 import { syncCycleEndDate } from '../../../utils/cycle-sync.js';
 import { assertTentativeMeetingStatusChange } from '../../../services/tentative-cycles.js';
 import {
@@ -121,11 +122,37 @@ export class MeetingsService {
     // Tentative meetings: only date/time edits or cancellation until the cycle is confirmed.
     assertTentativeMeetingStatusChange(existing.status, (existing as any).cycle?.status, data.status);
 
+    // Billing units / order line edits — billed meetings need explicit confirmation (logged).
+    const confirmBilledChange = (data as any).confirmBilledChange;
+    delete (data as any).confirmBilledChange;
+    const billingEdit = data.billingUnits !== undefined || (data as any).orderLineId !== undefined;
+    const existingCycle = (existing as any).cycle ?? await this.repository.getCycleWithInstructor(existing.cycleId);
+    let billedBeforeEdit = false;
+    if (billingEdit && existingCycle?.type === 'institutional_fixed') {
+      billedBeforeEdit = await assertBilledChangeConfirmed(id, confirmBilledChange);
+    }
+    if ((data as any).orderLineId !== undefined) {
+      const lineId = (data as any).orderLineId as string | null;
+      if (lineId) {
+        const line = await prisma.institutionalOrderLine.findFirst({ where: { id: lineId, deletedAt: null } });
+        if (!line || line.institutionalOrderId !== existingCycle?.institutionalOrderId) {
+          throw new ValidationError('שורת ההזמנה לא שייכת להזמנה של המחזור');
+        }
+        (data as any).billingUnitPrice = Number(line.unitPrice);
+      } else {
+        (data as any).billingUnitPrice = null;
+      }
+      (data as any).orderLineId = lineId || null;
+    }
+    const effBillingUnits = data.billingUnits !== undefined ? data.billingUnits : (existing as any).billingUnits;
+    const effUnitPrice = (data as any).billingUnitPrice !== undefined ? (data as any).billingUnitPrice : (existing as any).billingUnitPrice;
+
     // Handle status change to completed - calculate financials
     if (data.status === 'completed' && existing.status !== 'completed') {
       const financials = await this.calculateMeetingFinancials({
         ...existing,
-        billingUnits: data.billingUnits !== undefined ? data.billingUnits : (existing as any).billingUnits,
+        billingUnits: effBillingUnits,
+        billingUnitPrice: effUnitPrice,
       });
       data.revenue = financials.revenue;
       data.instructorPayment = financials.instructorPayment;
@@ -166,18 +193,25 @@ export class MeetingsService {
 
     // Billing units edited by hand (unit-billed institutional cycles): revenue follows
     // units × unit price, also retroactively. Duration/instructor pay are untouched.
-    if (data.billingUnits !== undefined && data.revenue === undefined) {
-      const cycle = await this.repository.getCycleWithInstructor(existing.cycleId);
+    if (billingEdit && data.revenue === undefined && existingCycle?.type === 'institutional_fixed') {
       const effectiveStatus = data.status ?? existing.status;
       const effectiveNature = data.nature ?? (existing as any).nature;
-      if (cycle && usesBillingUnits(cycle) && !['cancelled', 'postponed'].includes(String(effectiveStatus)) && effectiveNature !== 'no_revenue') {
-        const newRevenue = fixedMeetingRevenue(cycle, { billingUnits: data.billingUnits });
+      if (!['cancelled', 'postponed'].includes(String(effectiveStatus))) {
+        const newRevenue = effectiveNature === 'no_revenue' ? 0 : fixedMeetingRevenue(existingCycle, { billingUnits: effBillingUnits, billingUnitPrice: effUnitPrice });
         data.revenue = newRevenue;
         data.profit = Number((existing as any).profit ?? 0) + (newRevenue - Number((existing as any).revenue ?? 0));
       }
     }
 
     const meeting = await this.repository.update(id, data, req?.user?.userId);
+    if (billedBeforeEdit) {
+      await logBilledMeetingChange(
+        id,
+        { billingUnits: (existing as any).billingUnits, orderLineId: (existing as any).orderLineId, revenue: existing.revenue },
+        { billingUnits: (meeting as any).billingUnits, orderLineId: (meeting as any).orderLineId, revenue: (meeting as any).revenue },
+        req,
+      );
+    }
     await recalculateDailyInstructorPaymentsForMeeting({
       cycleId: existing.cycleId,
       instructorId: existing.instructorId,
@@ -332,6 +366,7 @@ export class MeetingsService {
     activityType: string | null;
     nature?: string | null;
     billingUnits?: unknown;
+    billingUnitPrice?: unknown;
   }) {
     const cycle = await this.repository.getCycleWithInstructor(meeting.cycleId);
     if (!cycle) {

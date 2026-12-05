@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useOrderLines } from './OrderUnitsPanel';
 import { Receipt, Video, ExternalLink, Loader2 } from 'lucide-react';
 import Modal from './ui/Modal';
 import MeetingExpenses from './MeetingExpenses';
@@ -34,6 +35,7 @@ export default function MeetingEditModal({
     startTime: '',
     endTime: '',
     billingUnits: '',
+    orderLineId: '',
   });
   const [zoomJoinUrl, setZoomJoinUrl] = useState<string | null>(null);
   const [videoProvider, setVideoProvider] = useState<VideoMeetingProvider>('google_meet');
@@ -53,6 +55,7 @@ export default function MeetingEditModal({
         startTime: formatTime(meeting.startTime),
         endTime: formatTime(meeting.endTime),
         billingUnits: meeting.billingUnits != null ? String(Number(meeting.billingUnits)) : '',
+        orderLineId: meeting.orderLineId ?? '',
       });
       setZoomJoinUrl(meeting.zoomJoinUrl || null);
       setVideoProvider(meeting.videoProvider || 'google_meet');
@@ -93,7 +96,7 @@ export default function MeetingEditModal({
     e.preventDefault();
     if (!meeting) return;
 
-    await onSave(meeting.id, {
+    const payload: Partial<Meeting> & { confirmBilledChange?: boolean } = {
       status: formData.status,
       nature: formData.nature,
       activityType: formData.activityType,
@@ -107,11 +110,30 @@ export default function MeetingEditModal({
       ...(unitBilled && formData.billingUnits !== initialBillingUnits
         ? { billingUnits: formData.billingUnits.trim() === '' ? null : Number(formData.billingUnits) }
         : {}),
-    });
+      ...(formData.orderLineId !== (meeting.orderLineId ?? '')
+        ? { orderLineId: formData.orderLineId || null }
+        : {}),
+    };
+    try {
+      await onSave(meeting.id, payload);
+    } catch (err: any) {
+      // Billed meeting: changing units / order line needs explicit confirmation (it is logged).
+      if (err?.response?.status === 409 && err?.response?.data?.data?.code === 'BILLED_CHANGE_CONFIRM_REQUIRED') {
+        const ok = window.confirm(`${err.response.data.message}\n\nלאשר את השינוי? השינוי יתועד (מי שינה ומה השתנה).`);
+        if (ok) await onSave(meeting.id, { ...payload, confirmBilledChange: true } as Partial<Meeting>);
+        return;
+      }
+      throw err;
+    }
   };
 
-  const unitPrice = Number(meeting?.cycle?.billingUnitPrice ?? 0);
-  const unitBilled = meeting?.cycle?.type === 'institutional_fixed' && unitPrice > 0;
+  const isFixed = meeting?.cycle?.type === 'institutional_fixed';
+  const { data: orderLines = [] } = useOrderLines(isFixed ? meeting?.cycle?.institutionalOrderId : null);
+  const selectedLine = orderLines.find((l) => l.id === formData.orderLineId);
+  const unitPrice = selectedLine
+    ? Number(selectedLine.unitPrice)
+    : Number(meeting?.cycle?.billingUnitPrice ?? 0);
+  const unitBilled = isFixed && unitPrice > 0;
   const initialBillingUnits = meeting?.billingUnits != null ? String(Number(meeting.billingUnits)) : '';
   const cycleUnits = Number(meeting?.cycle?.billingUnitsPerMeeting ?? 0) || 1;
   const effectiveUnits = formData.billingUnits.trim() === '' ? cycleUnits : Number(formData.billingUnits);
@@ -185,11 +207,28 @@ export default function MeetingEditModal({
           )}
         </div>
 
+        {/* Order line override — another kind of activity inside the same cycle. */}
+        {isFixed && orderLines.length > 0 && (
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">שורת הזמנה לפגישה זו</label>
+            <select
+              value={formData.orderLineId}
+              onChange={(e) => setFormData({ ...formData, orderLineId: e.target.value })}
+              className="input w-full"
+            >
+              <option value="">ברירת המחדל של המחזור</option>
+              {orderLines.map((l) => (
+                <option key={l.id} value={l.id}>{l.label} × ₪{Number(l.unitPrice).toLocaleString('he-IL')}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {/* Billing units — unit-billed institutional cycles only. Independent of duration. */}
         {unitBilled && (
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              יחידות לחיוב{meeting.cycle?.billingUnitLabel ? ` (${meeting.cycle.billingUnitLabel})` : ''}
+              יחידות לחיוב{(selectedLine?.label ?? meeting.cycle?.billingUnitLabel) ? ` (${selectedLine?.label ?? meeting.cycle?.billingUnitLabel})` : ''}
             </label>
             <input
               type="number"

@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import { z } from 'zod';
+import { logAudit } from '../utils/audit.js';
+import { createOrderLine, deleteOrderLine, getOrderUsage, listOrderLines, updateOrderLine } from '../services/order-usage.js';
 import multer from 'multer';
 import { prisma } from '../utils/prisma.js';
 import { authenticate, managerOrAdmin } from '../middleware/auth.js';
@@ -103,6 +106,64 @@ institutionalOrdersRouter.get('/:id', async (req, res, next) => {
 
 // Schemas live in the shared service; re-exported for existing importers/tests.
 export { orderSchema, createOrderSchema };
+
+// ─── Order lines (billing units ordered) + usage ─────────────────────────────
+
+const orderLineSchema = z.object({
+  label: z.string().trim().min(1).max(60),
+  unitMinutes: z.number().int().positive().optional().nullable(),
+  unitPrice: z.number().nonnegative(),
+  quantity: z.number().positive(),
+  notes: z.string().optional().nullable(),
+  sortOrder: z.number().int().optional(),
+});
+
+institutionalOrdersRouter.get('/:id/usage', async (req, res, next) => {
+  try {
+    res.json(await getOrderUsage(req.params.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+institutionalOrdersRouter.get('/:id/lines', async (req, res, next) => {
+  try {
+    res.json(await listOrderLines(req.params.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+institutionalOrdersRouter.post('/:id/lines', managerOrAdmin, async (req, res, next) => {
+  try {
+    const line = await createOrderLine(req.params.id, orderLineSchema.parse(req.body));
+    await logAudit({ action: 'CREATE', entity: 'institutional_order_line', entityId: line.id, newValue: { ...line }, req });
+    res.status(201).json(line);
+  } catch (error) {
+    next(error);
+  }
+});
+
+institutionalOrdersRouter.put('/:id/lines/:lineId', managerOrAdmin, async (req, res, next) => {
+  try {
+    const before = await prisma.institutionalOrderLine.findUnique({ where: { id: req.params.lineId } });
+    const line = await updateOrderLine(req.params.id, req.params.lineId, orderLineSchema.partial().parse(req.body));
+    await logAudit({ action: 'UPDATE', entity: 'institutional_order_line', entityId: line.id, oldValue: { ...before }, newValue: { ...line }, req });
+    res.json(line);
+  } catch (error) {
+    next(error);
+  }
+});
+
+institutionalOrdersRouter.delete('/:id/lines/:lineId', managerOrAdmin, async (req, res, next) => {
+  try {
+    await deleteOrderLine(req.params.id, req.params.lineId);
+    await logAudit({ action: 'DELETE', entity: 'institutional_order_line', entityId: req.params.lineId, req });
+    res.status(204).send();
+  } catch (error) {
+    next(error);
+  }
+});
 
 // Create institutional order
 institutionalOrdersRouter.post('/', managerOrAdmin, async (req, res, next) => {

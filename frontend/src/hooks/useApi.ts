@@ -70,6 +70,12 @@ export const mutateData = async <T, D>(url: string, method: 'post' | 'put' | 'pa
   return response.data;
 };
 
+/** Over-order warning returned by meeting/cycle writes — shown, never blocks. */
+const showOrderUsageWarning = (data: unknown) => {
+  const warning = (data as { orderUsageWarning?: string | null } | null | undefined)?.orderUsageWarning;
+  if (warning) window.alert(`⚠️ שימו לב – חריגה מההזמנה:\n${warning}\n\nהשינוי נשמר. אפשר לבדוק בדף ההזמנה.`);
+};
+
 // ==================== Customers ====================
 export const useCustomers = (params?: { search?: string; limit?: number; page?: number; sortBy?: string }) => {
   const queryParams = new URLSearchParams();
@@ -591,7 +597,8 @@ export const useCreateCycle = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: Partial<Cycle>) => mutateData<Cycle, Partial<Cycle>>('/cycles', 'post', data),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      showOrderUsageWarning(data);
       queryClient.invalidateQueries({ queryKey: ['cycles'] });
     },
   });
@@ -602,7 +609,8 @@ export const useUpdateCycle = () => {
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<Cycle> }) =>
       mutateData<Cycle, Partial<Cycle>>(`/cycles/${id}`, 'put', data),
-    onSuccess: (_, { id }) => {
+    onSuccess: (data, { id }) => {
+      showOrderUsageWarning(data);
       queryClient.invalidateQueries({ queryKey: ['cycles'] });
       queryClient.invalidateQueries({ queryKey: ['cycle', id] });
     },
@@ -794,6 +802,7 @@ export const useCreateMeeting = () => {
     mutationFn: (data: CreateMeetingData) =>
       mutateData<Meeting, CreateMeetingData>('/meetings', 'post', data),
     onSuccess: (data) => {
+      showOrderUsageWarning(data);
       queryClient.invalidateQueries({ queryKey: ['meetings'] });
       queryClient.invalidateQueries({ queryKey: ['cycle-meetings', data.cycleId] });
       queryClient.invalidateQueries({ queryKey: ['cycle', data.cycleId] });

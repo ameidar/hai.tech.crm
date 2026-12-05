@@ -1,4 +1,4 @@
-import { meetingBillingUnits, usesBillingUnits } from '../utils/revenue.js';
+import { meetingBillingUnits, meetingUnitPrice, usesBillingUnits } from '../utils/revenue.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../utils/prisma.js';
 import { createDocument, previewDocument, createDraftDocument, deleteDraftDocument, getMorningDocument, searchMorningDocuments, closeMorningDocument, DOCUMENT_TYPES, PAYMENT_TYPES } from './morning/documents.js';
@@ -133,7 +133,7 @@ async function computeBillingLines(
             },
           ],
         },
-        select: { id: true, scheduledDate: true, billingUnits: true },
+        select: { id: true, scheduledDate: true, billingUnits: true, billingUnitPrice: true, orderLineId: true },
       },
       registrations: {
         select: { registrationDate: true, cancellationDate: true, status: true, deletedAt: true },
@@ -171,6 +171,16 @@ async function computeBillingLines(
     }
   }
 
+  // Order-line labels, for meetings billed on a line other than their cycle's.
+  const needsLineLabels = cycles.some((c) => c.meetings.some((m) => m.orderLineId && m.billingUnitPrice != null));
+  const orderLines = needsLineLabels
+    ? await prisma.institutionalOrderLine.findMany({
+      where: { institutionalOrderId },
+      select: { id: true, label: true },
+    })
+    : [];
+  const lineLabel = new Map(orderLines.map((l) => [l.id, l.label]));
+
   const summaries: CycleBillingSummary[] = [];
   for (const cycle of cycles) {
     if (order?.billingMode === 'monthly_fixed' && cycle.type === 'institutional_fixed') {
@@ -207,12 +217,36 @@ async function computeBillingLines(
     let descriptionDetail = '';
     let studentCount = cycle.studentCount ?? 0;
 
-    if (cycle.type === 'institutional_fixed' && usesBillingUnits(cycle)) {
-      // Billed per unit (academic hour / hour / 75 min…): qty = Σ meeting units.
-      unitPrice = Number(cycle.billingUnitPrice ?? 0);
-      quantity = Math.round(cycle.meetings.reduce((sum, m) => sum + meetingBillingUnits(cycle, m), 0) * 100) / 100;
-      const unitLabel = cycle.billingUnitLabel?.trim() || 'יחידות';
-      descriptionDetail = `${quantity.toLocaleString('he-IL')} ${unitLabel} × ${unitPrice.toLocaleString('he-IL')} ₪ (${completedMeetings} פגישות)`;
+    const unitBilled = cycle.type === 'institutional_fixed'
+      && (usesBillingUnits(cycle) || cycle.meetings.some((m) => meetingUnitPrice(cycle, m) != null && m.billingUnitPrice != null));
+    if (unitBilled) {
+      // Billed per unit (academic hour / hour / 75 min…): Σ units × unit price, grouped by unit
+      // type when some meetings are on another order line than the cycle.
+      const groups = new Map<string, { label: string; price: number; units: number; meetings: number }>();
+      for (const m of cycle.meetings) {
+        const price = meetingUnitPrice(cycle, m) ?? Number(cycle.meetingRevenue ?? 0);
+        const label = (m.orderLineId && m.billingUnitPrice != null ? lineLabel.get(m.orderLineId) : null)
+          ?? (meetingUnitPrice(cycle, m) != null ? cycle.billingUnitLabel?.trim() : null)
+          ?? (meetingUnitPrice(cycle, m) != null ? 'יחידות' : 'פגישות');
+        const units = meetingUnitPrice(cycle, m) != null ? meetingBillingUnits(cycle, m) : 1;
+        const key = `${label}|${price}`;
+        const g = groups.get(key) ?? { label, price, units: 0, meetings: 0 };
+        g.units += units;
+        g.meetings += 1;
+        groups.set(key, g);
+      }
+      const parts = [...groups.values()].map((g) => ({ ...g, units: Math.round(g.units * 100) / 100 }));
+      if (parts.length === 1) {
+        unitPrice = parts[0].price;
+        quantity = parts[0].units;
+        descriptionDetail = `${quantity.toLocaleString('he-IL')} ${parts[0].label} × ${unitPrice.toLocaleString('he-IL')} ₪ (${completedMeetings} פגישות)`;
+      } else {
+        unitPrice = Math.round(parts.reduce((s, g) => s + g.units * g.price, 0) * 100) / 100;
+        quantity = 1;
+        descriptionDetail = parts
+          .map((g) => `${g.units.toLocaleString('he-IL')} ${g.label} × ${g.price.toLocaleString('he-IL')} ₪`)
+          .join(' + ');
+      }
     } else if (cycle.type === 'institutional_fixed') {
       unitPrice = Number(cycle.meetingRevenue ?? 0);
       quantity = completedMeetings;

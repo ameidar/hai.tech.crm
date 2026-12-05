@@ -1,3 +1,4 @@
+import { syncedMeetingRevenue } from '../../../services/billing-units.js';
 import { prisma } from '../../../utils/prisma.js';
 import { Prisma } from '@prisma/client';
 import { CycleQuery, CreateCycleInput, UpdateCycleInput, CreateCycleRegistrationInput } from '../validators/cycles.js';
@@ -166,10 +167,14 @@ export class CyclesRepository {
         remainingMeetings: data.totalMeetings,
         pricePerStudent: data.pricePerStudent,
         defaultRegistrationAmount: data.defaultRegistrationAmount,
-        meetingRevenue: data.meetingRevenue,
+        meetingRevenue: syncedMeetingRevenue(data),
         instructorPaymentMode: data.instructorPaymentMode ?? 'hourly',
         instructorDailyRate: data.instructorPaymentMode === 'daily' ? data.instructorDailyRate : null,
         instructorTravelPerDay: data.instructorTravelPerDay,
+        billingUnitLabel: data.billingUnitLabel,
+        billingUnitMinutes: data.billingUnitMinutes,
+        billingUnitPrice: data.billingUnitPrice,
+        billingUnitsPerMeeting: data.billingUnitsPerMeeting,
         studentCount: data.studentCount,
         maxStudents: data.maxStudents,
         sendParentReminders: resolveSendParentReminders(data.type, data.sendParentReminders),

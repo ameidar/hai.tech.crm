@@ -13,7 +13,7 @@ import { actorUserId } from '../utils/request-actor.js';
 import { googleMeetService } from './google-meet.js';
 import { handleCycleCompletion } from './cycle-completion.js';
 import { shouldAutoCompleteCycle } from '../utils/cycle-sync.js';
-import { meetingRevenueFromRegistrations, revenueRegistrationCount, roundMoney } from '../utils/revenue.js';
+import { fixedMeetingRevenue, meetingRevenueFromRegistrations, revenueRegistrationCount, roundMoney } from '../utils/revenue.js';
 import { assertMeetingNotInIssuedPeriod } from './billing-lock.js';
 import {
   calculateInstructorPayment,
@@ -148,7 +148,7 @@ export async function bulkRecalculateMeetings(body: any, req?: Request) {
           const studentCount = registrationCount;
           revenue = roundMoney(pricePerStudent * studentCount);
         } else if (cycleData.type === 'institutional_fixed') {
-          revenue = Number(cycleData.meetingRevenue || 0);
+          revenue = fixedMeetingRevenue(cycleData, meeting);
         }
       }
 
@@ -251,7 +251,7 @@ export async function bulkUpdateMeetingStatus(body: any, req?: Request) {
               const studentCount = registrationCount;
               revenue = roundMoney(pricePerStudent * studentCount);
             } else if (cycleData.type === 'institutional_fixed') {
-              revenue = Number(cycleData.meetingRevenue || 0);
+              revenue = fixedMeetingRevenue(cycleData, existingMeeting);
             }
 
             const meetingInstructorId = existingMeeting.instructorId;
@@ -513,7 +513,7 @@ export async function bulkUpdateMeetings(body: any, req?: Request) {
             } else if (cycleData.type === 'institutional_per_child') {
               revenue = roundMoney(Number(cycleData.pricePerStudent || 0) * registrationCount);
             } else if (cycleData.type === 'institutional_fixed') {
-              revenue = Number(cycleData.meetingRevenue || 0);
+              revenue = fixedMeetingRevenue(cycleData, meeting);
             }
 
             const instructorPayment = calculateInstructorPayment(cycleData, meeting.instructor, meeting);

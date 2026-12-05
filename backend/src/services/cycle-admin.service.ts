@@ -3,6 +3,7 @@
 // so validation and side effects (meeting generation, end-date calculation, instructor
 // payment recalculation, future-meeting cancellation, audit) are identical in both.
 
+import { applyBillingUnitsToCycle, syncedMeetingRevenue, touchesBillingUnits } from './billing-units.js';
 import type { Request } from 'express';
 import { prisma } from '../utils/prisma.js';
 import { resolveSendParentReminders } from './reminder-eligibility.js';
@@ -319,11 +320,15 @@ export async function createCycle(body: unknown, req?: Request) {
       totalMeetings: data.totalMeetings,
       pricePerStudent: data.pricePerStudent,
       defaultRegistrationAmount: data.defaultRegistrationAmount,
-      meetingRevenue: data.meetingRevenue,
+      meetingRevenue: syncedMeetingRevenue(data),
       revenueIncludesVat: data.revenueIncludesVat,
       instructorPaymentMode: data.instructorPaymentMode ?? 'hourly',
       instructorDailyRate: data.instructorPaymentMode === 'daily' ? data.instructorDailyRate : null,
       instructorTravelPerDay: data.instructorTravelPerDay,
+      billingUnitLabel: data.billingUnitLabel,
+      billingUnitMinutes: data.billingUnitMinutes,
+      billingUnitPrice: data.billingUnitPrice,
+      billingUnitsPerMeeting: data.billingUnitsPerMeeting,
       studentCount: data.studentCount,
       maxStudents: data.maxStudents,
       minimumStudentsThreshold: data.minimumStudentsThreshold,
@@ -461,6 +466,11 @@ export async function updateCycle(id: string, body: unknown, req?: Request) {
         instructor: { select: { id: true, name: true } },
       },
     });
+
+    // Billing-unit config changed: sync cycle.meetingRevenue and re-price its meetings.
+    if (touchesBillingUnits(data as Record<string, unknown>)) {
+      await applyBillingUnitsToCycle(id);
+    }
 
     if (data.recallBotEnabled !== undefined) {
       const today = new Date();

@@ -1,3 +1,4 @@
+import BillingUnitsFields, { billingUnitsFromCycle, billingUnitsPayload, emptyBillingUnits } from '../components/BillingUnitsFields';
 import { useState, useMemo, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -3345,6 +3346,7 @@ function CycleQuickEditForm({ cycle, courses, branches, instructors, onSubmit, o
     instructorPaymentMode: (cycle.instructorPaymentMode || 'hourly') as InstructorPaymentMode,
     instructorDailyRate: cycle.instructorDailyRate || 0,
     instructorTravelPerDay: cycle.instructorTravelPerDay != null ? String(Number(cycle.instructorTravelPerDay)) : '',
+    ...billingUnitsFromCycle(cycle),
     studentCount: cycle.studentCount || 0,
     maxStudents: cycle.maxStudents || 15,
     minimumStudentsThreshold: cycle.minimumStudentsThreshold || 0,
@@ -3430,6 +3432,7 @@ function CycleQuickEditForm({ cycle, courses, branches, instructors, onSubmit, o
       instructorPaymentMode: formData.instructorPaymentMode,
       instructorDailyRate: formData.instructorPaymentMode === 'daily' ? Number(formData.instructorDailyRate) : null,
       instructorTravelPerDay: formData.instructorTravelPerDay === '' ? null : Number(formData.instructorTravelPerDay),
+      ...billingUnitsPayload(formData, String(formData.type)),
       studentCount: formData.type === 'institutional_per_child' ? Number(formData.studentCount) : undefined,
       maxStudents: Number(formData.maxStudents),
       minimumStudentsThreshold: Number(formData.minimumStudentsThreshold) > 0 ? Number(formData.minimumStudentsThreshold) : null,
@@ -3578,6 +3581,15 @@ function CycleQuickEditForm({ cycle, courses, branches, instructors, onSubmit, o
           />
           <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום פרונטלי של המחזור, לא לכל מפגש. מחליף לא מקבל אוטומטית.</p>
         </div>
+
+        {formData.type === 'institutional_fixed' && (
+          <div className="col-span-full">
+            <BillingUnitsFields
+              value={formData}
+              onChange={(next) => setFormData({ ...formData, ...next })}
+            />
+          </div>
+        )}
 
         <div>
           <label className="form-label">תאריך התחלה {scheduleFieldsLocked && <span className="text-red-500 text-xs">(נעול - יש זום)</span>}</label>

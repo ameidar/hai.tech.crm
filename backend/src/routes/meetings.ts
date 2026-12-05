@@ -10,7 +10,7 @@ import { zoomService, getIsraelOffset } from '../services/zoom.js';
 import { googleMeetService } from '../services/google-meet.js';
 import { handleCycleCompletion } from '../services/cycle-completion.js';
 import { shouldAutoCompleteCycle, syncCycleProgress, syncCycleEndDate } from '../utils/cycle-sync.js';
-import { meetingRevenueFromRegistrations, revenueRegistrationCount, roundMoney } from '../utils/revenue.js';
+import { fixedMeetingRevenue, meetingRevenueFromRegistrations, revenueRegistrationCount, roundMoney, usesBillingUnits } from '../utils/revenue.js';
 import { assertCyclePeriodNotLocked, assertMeetingNotInIssuedPeriod } from '../services/billing-lock.js';
 import {
   calculateInstructorPayment,
@@ -305,8 +305,8 @@ meetingsRouter.post('/', operationsManagerOrAdmin, async (req, res, next) => {
 
     // Calculate revenue based on cycle type
     let revenue = 0;
-    if (cycle.type === 'institutional_fixed' && cycle.meetingRevenue) {
-      revenue = Number(cycle.meetingRevenue);
+    if (cycle.type === 'institutional_fixed') {
+      revenue = fixedMeetingRevenue(cycle, null);
     } else if (cycle.type === 'institutional_per_child' && cycle.pricePerStudent) {
       const studentCount = revenueRegistrationCount(cycle.registrations);
       revenue = Number(cycle.pricePerStudent) * studentCount;
@@ -603,8 +603,10 @@ meetingsRouter.put('/:id', async (req, res, next) => {
               const studentCount = registrationCount;
               revenue = roundMoney(pricePerStudent * studentCount);
             } else if (cycleData.type === 'institutional_fixed') {
-              // Fixed meeting revenue
-              revenue = Number(cycleData.meetingRevenue || 0);
+              // Fixed meeting revenue — or billing units × unit price
+              revenue = fixedMeetingRevenue(cycleData, {
+                billingUnits: updateData.billingUnits !== undefined ? updateData.billingUnits : existingMeeting.billingUnits,
+              });
             }
           }
 
@@ -666,6 +668,19 @@ meetingsRouter.put('/:id', async (req, res, next) => {
         updateData.revenue = 0;
         updateData.instructorPayment = 0;
         updateData.profit = 0;
+      }
+    }
+
+    // Billing units edited by hand (unit-billed institutional cycles): revenue follows
+    // units × unit price — also after the meeting was held/billed (retro corrections allowed).
+    // Duration/instructor pay are untouched; units never change on their own.
+    if (data.billingUnits !== undefined && updateData.revenue === undefined && usesBillingUnits(existingMeeting.cycle)) {
+      const effectiveStatus = data.status ?? existingMeeting.status;
+      const effectiveNature = data.nature ?? existingMeeting.nature;
+      if (!['cancelled', 'postponed'].includes(String(effectiveStatus)) && effectiveNature !== 'no_revenue') {
+        const newRevenue = fixedMeetingRevenue(existingMeeting.cycle, { billingUnits: data.billingUnits });
+        updateData.revenue = newRevenue;
+        updateData.profit = Number(existingMeeting.profit ?? 0) + (newRevenue - Number(existingMeeting.revenue ?? 0));
       }
     }
 
@@ -1108,7 +1123,7 @@ meetingsRouter.post('/:id/recalculate', operationsManagerOrAdmin, async (req, re
         const studentCount = registrationCount;
         revenue = roundMoney(pricePerStudent * studentCount);
       } else if (cycleData.type === 'institutional_fixed') {
-        revenue = Number(cycleData.meetingRevenue || 0);
+        revenue = fixedMeetingRevenue(cycleData, meeting);
       }
     }
 

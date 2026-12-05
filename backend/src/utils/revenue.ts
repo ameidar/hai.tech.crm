@@ -48,9 +48,13 @@ type RegistrationLike = {
   deletedAt?: Date | string | null;
 };
 
+type Num = number | string | { toString(): string } | null | undefined;
+
 type CycleRevenueLike = {
   type?: string | null;
   meetingRevenue?: number | string | { toString(): string } | null;
+  billingUnitPrice?: Num;
+  billingUnitsPerMeeting?: Num;
   pricePerStudent?: number | string | { toString(): string } | null;
   studentCount?: number | null;
   totalMeetings?: number | null;
@@ -59,7 +63,57 @@ type CycleRevenueLike = {
 
 type MeetingRevenueLike = {
   nature?: string | null;
+  billingUnits?: Num;
 };
+
+// ─── Billing units ───────────────────────────────────────────────────────────
+// Institutional clients are billed per unit (academic hour, full hour, 75 min, a 3-hour fair…),
+// not per meeting and not per minute. A cycle opts in by setting billingUnitPrice; each meeting
+// then bills `billingUnits` (or the cycle's billingUnitsPerMeeting) × billingUnitPrice.
+// The meeting's duration stays separate — it only drives instructor pay.
+
+const positive = (v: Num): number | null => {
+  if (v == null || v === '') return null;
+  const n = Number(typeof v === 'object' ? v.toString() : v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+const nonNegative = (v: Num): number | null => {
+  if (v == null || v === '') return null;
+  const n = Number(typeof v === 'object' ? v.toString() : v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+
+/** Whether the cycle bills by units (institutional_fixed with a unit price). */
+export function usesBillingUnits(cycle: CycleRevenueLike | null | undefined): boolean {
+  return !!cycle && String(cycle.type || '') === 'institutional_fixed' && positive(cycle.billingUnitPrice) != null;
+}
+
+/** Units a meeting bills: its own override, else the cycle default, else 1. */
+export function meetingBillingUnits(
+  cycle: CycleRevenueLike,
+  meeting: MeetingRevenueLike | null | undefined,
+): number {
+  return nonNegative(meeting?.billingUnits) ?? positive(cycle.billingUnitsPerMeeting) ?? 1;
+}
+
+/** Default per-meeting revenue of a units cycle (billingUnitsPerMeeting × billingUnitPrice). */
+export function billingUnitsMeetingRevenue(cycle: CycleRevenueLike): number {
+  return roundMoney((positive(cycle.billingUnitsPerMeeting) ?? 1) * (positive(cycle.billingUnitPrice) ?? 0));
+}
+
+/**
+ * Revenue of one institutional_fixed meeting: units × unit price for unit-billed cycles,
+ * otherwise the cycle's fixed meetingRevenue.
+ */
+export function fixedMeetingRevenue(
+  cycle: CycleRevenueLike,
+  meeting: MeetingRevenueLike | null | undefined,
+): number {
+  if (usesBillingUnits(cycle)) {
+    return roundMoney(meetingBillingUnits(cycle, meeting) * (positive(cycle.billingUnitPrice) ?? 0));
+  }
+  return Number(cycle.meetingRevenue || 0);
+}
 
 export function isRevenueRegistration(registration: RegistrationLike): boolean {
   if (registration.deletedAt) return false;
@@ -121,7 +175,7 @@ export function meetingRevenueForCycle(cycle: CycleRevenueLike): number {
   const registrations = revenueRegistrations(cycle.registrations ?? []);
 
   if (type === 'institutional_fixed') {
-    return Number(cycle.meetingRevenue || 0);
+    return usesBillingUnits(cycle) ? billingUnitsMeetingRevenue(cycle) : Number(cycle.meetingRevenue || 0);
   }
 
   if (type === 'institutional_per_child') {
@@ -152,6 +206,7 @@ export function meetingRevenueForMeeting(
   meeting: MeetingRevenueLike | null | undefined,
 ): number {
   if (meeting?.nature === 'no_revenue') return 0;
+  if (String(cycle.type || '') === 'institutional_fixed') return fixedMeetingRevenue(cycle, meeting);
   return meetingRevenueForCycle(cycle);
 }
 

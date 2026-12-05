@@ -120,7 +120,7 @@ export default function MeetingEditModal({
       // Billed meeting: changing units / order line needs explicit confirmation (it is logged).
       if (err?.response?.status === 409 && err?.response?.data?.data?.code === 'BILLED_CHANGE_CONFIRM_REQUIRED') {
         const ok = window.confirm(`${err.response.data.message}\n\nלאשר את השינוי? השינוי יתועד (מי שינה ומה השתנה).`);
-        if (ok) await onSave(meeting.id, { ...payload, confirmBilledChange: true });
+        if (ok) await onSave(meeting.id, { ...payload, confirmBilledChange: true } as Partial<Meeting>);
         return;
       }
       throw err;

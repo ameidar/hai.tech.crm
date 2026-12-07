@@ -3,16 +3,17 @@
  *
  * Rule (Ami, 2026-12-02): travel depends on where the instructor works, so the amount is set on
  * the CYCLE (`instructorTravelPerDay`) — e.g. a Beer Sheva cycle pays more than one next to the
- * instructor's home, which pays nothing. The cycle's instructor gets that amount ONCE per frontal
- * work day of the cycle — not per meeting. Online meetings get none.
+ * instructor's home, which pays nothing. The cycle's instructor gets travel ONCE per frontal work
+ * day — not per meeting, and not per cycle (Inna/Ami, 2026-12-07): on a day with several cycles
+ * the instructor gets the highest of those cycles' amounts. Online meetings get none.
  *
  * The amount is never stored on meetings; it is computed when reports/forecasts are built from
  * the meeting's current date and instructor. Moving or cancelling a meeting needs no clean-up.
  * A substitute (meeting instructor ≠ cycle instructor) gets no automatic travel — their travel to
  * that location differs, so it is entered manually on the meeting when due.
  *
- * A manually entered travel/taxi expense on any of the cycle's meetings that day replaces the
- * automatic amount for that day — never both.
+ * A manually entered travel/taxi expense on any of the instructor's meetings that day replaces
+ * the automatic amount for that day — never both.
  */
 
 export const AUTO_TRAVEL_DESCRIPTION = 'נסיעות (אוטומטי לפי המחזור)';
@@ -64,13 +65,15 @@ export const autoTravelApplies = (m: Pick<AutoTravelMeeting, 'instructorId' | 'c
   isTravelEligibleActivity(m.activityType, m.isOnline);
 
 /**
- * Returns meetingId → automatic travel amount. Per (cycle, calendar day) the cycle's travel is
- * attached to the earliest eligible meeting; days with a manual travel/taxi row get nothing.
+ * Returns meetingId → automatic travel amount. Per (instructor, calendar day) the highest cycle
+ * travel amount among the day's eligible meetings is attached to the earliest eligible meeting;
+ * days with a manual travel/taxi row for that instructor get nothing.
  */
 export function computeAutoTravel(meetings: AutoTravelMeeting[]): Map<string, number> {
   const groups = new Map<string, AutoTravelMeeting[]>();
   for (const m of meetings) {
-    const key = `${m.cycleId}|${dayKey(m.scheduledDate)}`;
+    if (!m.instructorId) continue;
+    const key = `${m.instructorId}|${dayKey(m.scheduledDate)}`;
     const list = groups.get(key) ?? [];
     list.push(m);
     groups.set(key, list);
@@ -83,7 +86,8 @@ export function computeAutoTravel(meetings: AutoTravelMeeting[]): Map<string, nu
       .filter(autoTravelApplies)
       .sort((a, b) => timeValue(a.startTime) - timeValue(b.startTime));
     if (eligible.length === 0) continue;
-    result.set(eligible[0].id, toTravelAmount(eligible[0].travelPerDay));
+    const amount = Math.max(...eligible.map((m) => toTravelAmount(m.travelPerDay)));
+    result.set(eligible[0].id, amount);
   }
   return result;
 }

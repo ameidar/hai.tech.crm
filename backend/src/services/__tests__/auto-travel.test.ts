@@ -10,17 +10,34 @@ const m = (overrides: Record<string, unknown>) => ({
 });
 
 describe('computeAutoTravel', () => {
-  it('pays once per cycle per day, on the earliest meeting', () => {
+  it('pays once per instructor per day, on the earliest meeting', () => {
     const result = computeAutoTravel([m({ id: 'a' }), m({ id: 'b', startTime: t('08:00') })]);
     expect(result).toEqual(new Map([['b', 50]]));
   });
 
-  it('counts each cycle separately with its own amount', () => {
+  it('several cycles on the same day pay once — the highest cycle amount', () => {
     const result = computeAutoTravel([
-      m({ id: 'a', cycleId: 'beer-sheva', travelPerDay: 120 }),
-      m({ id: 'b', cycleId: 'near-home', travelPerDay: null }),
+      m({ id: 'a', cycleId: 'taibe', travelPerDay: 50, startTime: t('08:00') }),
+      m({ id: 'b', cycleId: 'tira', travelPerDay: 80, startTime: t('13:00') }),
+      m({ id: 'c', cycleId: 'near-home', travelPerDay: null, startTime: t('16:00') }),
     ]);
-    expect(result).toEqual(new Map([['a', 120]]));
+    expect(result).toEqual(new Map([['a', 80]]));
+  });
+
+  it('different instructors on the same day each get their own travel', () => {
+    const result = computeAutoTravel([
+      m({ id: 'a', cycleId: 'c1', instructorId: 'liali', cycleInstructorId: 'liali' }),
+      m({ id: 'b', cycleId: 'c2', instructorId: 'tom', cycleInstructorId: 'tom', travelPerDay: 70 }),
+    ]);
+    expect(result).toEqual(new Map([['a', 50], ['b', 70]]));
+  });
+
+  it('a manual travel row on any of the instructor\'s meetings that day skips the automatic one', () => {
+    const result = computeAutoTravel([
+      m({ id: 'a', cycleId: 'c1', hasManualTravel: true }),
+      m({ id: 'b', cycleId: 'c2' }),
+    ]);
+    expect(result.size).toBe(0);
   });
 
   it('gives nothing to a substitute', () => {

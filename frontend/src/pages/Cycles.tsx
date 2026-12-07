@@ -1226,7 +1226,7 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
             min="0"
             placeholder="ללא נסיעות"
           />
-          <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום פרונטלי של המחזור, לא לכל מפגש. מחליף לא מקבל אוטומטית.</p>
+          <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום עבודה פרונטלי (לא לכל מפגש). אם למדריך כמה מחזורים באותו יום – משולם הסכום הגבוה ביניהם. מחליף לא מקבל אוטומטית.</p>
         </div>
 
         {formData.type === 'institutional_fixed' && (
@@ -1762,7 +1762,7 @@ function CycleEditForm({ cycle, courses, branches, instructors, onSubmit, onCanc
             min="0"
             placeholder="ללא נסיעות"
           />
-          <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום פרונטלי של המחזור, לא לכל מפגש. מחליף לא מקבל אוטומטית.</p>
+          <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום עבודה פרונטלי (לא לכל מפגש). אם למדריך כמה מחזורים באותו יום – משולם הסכום הגבוה ביניהם. מחליף לא מקבל אוטומטית.</p>
         </div>
 
         {formData.type === 'institutional_fixed' && (

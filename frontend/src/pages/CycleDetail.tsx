@@ -3579,7 +3579,7 @@ function CycleQuickEditForm({ cycle, courses, branches, instructors, onSubmit, o
             min="0"
             placeholder="ללא נסיעות"
           />
-          <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום פרונטלי של המחזור, לא לכל מפגש. מחליף לא מקבל אוטומטית.</p>
+          <p className="mt-1 text-xs text-gray-500">פעם אחת לכל יום עבודה פרונטלי (לא לכל מפגש). אם למדריך כמה מחזורים באותו יום – משולם הסכום הגבוה ביניהם. מחליף לא מקבל אוטומטית.</p>
         </div>
 
         {formData.type === 'institutional_fixed' && (

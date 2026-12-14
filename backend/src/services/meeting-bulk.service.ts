@@ -536,6 +536,13 @@ export async function bulkUpdateMeetings(body: any, req?: Request) {
     // Monthly-fixed orders: status/date changes alter the split of old + new months.
     await syncMonthlyFixedForMeetings(ids, refsBefore);
 
+    // Instructor swap: add the new instructor as co-host on Google Meet meetings.
+    if (updateData.instructorId) {
+      await googleMeetService.ensureInstructorCoHostForMeetings(ids).catch((err) =>
+        console.warn('[meetings] Meet co-host sync failed:', err)
+      );
+    }
+
     return { 
       success: true, 
       updated, 

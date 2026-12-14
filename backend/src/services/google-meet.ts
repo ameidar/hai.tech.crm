@@ -936,9 +936,66 @@ export async function createCycleMeeting(params: CreateGoogleMeetSeriesParams): 
   };
 }
 
+/**
+ * When a meeting's instructor changes (substitute, swap), the Meet space keeps the
+ * co-hosts it was created with. Add the meeting's current instructor as COHOST on
+ * each affected Google Meet meeting. Best-effort: never throws; returns a summary.
+ */
+export async function ensureInstructorCoHostForMeetings(meetingIds: string[]) {
+  const summary = { checked: 0, added: 0, skipped: 0, failed: 0 };
+  if (!meetingIds.length) return summary;
+  const meetings = await prisma.meeting.findMany({
+    where: { id: { in: meetingIds }, deletedAt: null, videoProvider: 'google_meet' },
+    select: {
+      id: true,
+      zoomHostEmail: true,
+      zoomMeetingId: true,
+      zoomJoinUrl: true,
+      googleMeetSpaceName: true,
+      instructor: { select: { email: true } },
+    },
+  });
+  if (!meetings.length) return summary;
+
+  let credentials: GoogleServiceAccountCredentials;
+  try {
+    credentials = readCredentials();
+  } catch (error) {
+    console.warn('[Google Meet] Cannot sync co-hosts — credentials unavailable:', error);
+    summary.failed = meetings.length;
+    return summary;
+  }
+
+  for (const meeting of meetings) {
+    summary.checked += 1;
+    const email = meeting.instructor?.email?.trim();
+    const code = meeting.googleMeetSpaceName?.replace(/^spaces\//, '')
+      || meeting.zoomMeetingId
+      || meeting.zoomJoinUrl?.split('/').pop()?.split('?')[0];
+    if (!email || !meeting.zoomHostEmail || !code) {
+      summary.skipped += 1;
+      continue;
+    }
+    try {
+      const result = await addCoHost(credentials, meeting.zoomHostEmail, code, email);
+      if ((result as { ok?: boolean } | null)?.ok === false) {
+        summary.failed += 1;
+        console.warn(`[Google Meet] Could not add ${email} as co-host for meeting ${meeting.id}:`, result);
+      } else {
+        summary.added += 1;
+      }
+    } catch (error) {
+      summary.failed += 1;
+      console.warn(`[Google Meet] Co-host sync failed for meeting ${meeting.id}:`, error);
+    }
+  }
+  return summary;
+}
+
 export const googleMeetService = {
   createMeeting,
   createCycleMeeting,
   syncArtifactsForRecentMeetings,
   deleteGoogleMeetMeeting,
+  ensureInstructorCoHostForMeetings,
 };

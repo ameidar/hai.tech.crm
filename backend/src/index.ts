@@ -37,6 +37,7 @@ import { initCancellationScheduler } from './services/cancellation-scheduler.js'
 import { initBillingScheduler } from './services/billing-scheduler.js';
 import { initProformaAlertScheduler } from './services/proforma-alerts.js';
 import { initTaskReminderScheduler } from './services/task-reminders.js';
+import { initTaskDigestScheduler } from './services/task-daily-digest.js';
 import { initWooBackupSyncScheduler } from './services/woo-sync-scheduler.js';
 import { initMorningReceiptSyncScheduler } from './services/morning-receipt-sync-scheduler.js';
 import { initMorningCreditSyncScheduler } from './services/morning-credit-sync-scheduler.js';
@@ -658,6 +659,7 @@ const start = async () => {
       initBillingScheduler();
       initProformaAlertScheduler();
       initTaskReminderScheduler();
+      initTaskDigestScheduler();
       initWooBackupSyncScheduler();
       initMorningReceiptSyncScheduler();
       initMorningCreditSyncScheduler();

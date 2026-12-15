@@ -13,6 +13,7 @@ import { logAudit, logUpdateAudit } from '../utils/audit.js';
 import { cancelFutureMeetingsForCycle } from '../services/cancellations.js';
 import { autoConvertLeadsForRegistration } from '../services/lead-payment-evidence.js';
 import { PAYMENT_STATUSES, isPaidPaymentStatus } from '../utils/payment-status.js';
+import { getRegistrationRefundSuggestion, issueRegistrationRefund } from '../services/registration-refund.js';
 
 // `refunded` (זוכה) is not a paid status — moving to it never counts as "became paid".
 function becamePaid(oldStatus: string | null | undefined, newStatus: string | null | undefined) {
@@ -431,6 +432,48 @@ registrationsRouter.post('/:id/payment', managerOrAdmin, async (req, res, next) 
     }
 
     res.json(registration);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Refund suggestion per the published cancellation policy (admin/manager — money operation)
+registrationsRouter.get('/:id/refund-suggestion', managerOrAdmin, async (req, res, next) => {
+  try {
+    const id = uuidSchema.parse(req.params.id);
+    res.json(await getRegistrationRefundSuggestion(id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Issue a refund: Morning credit note (330) / negative receipt (400) + registration update.
+// `dryRun: true` resolves the original document and returns what would be created, without
+// creating anything. The card refund itself is done in the clearing system, not here.
+registrationsRouter.post('/:id/refund', managerOrAdmin, async (req, res, next) => {
+  try {
+    const id = uuidSchema.parse(req.params.id);
+    const body = z.object({
+      amount: z.number().positive(),
+      reason: z.string().trim().min(1, 'יש להזין סיבת ביטול'),
+      feeDescription: z.string().trim().optional().nullable(),
+      originalDocumentNumber: z.number().int().positive().optional().nullable(),
+      dryRun: z.boolean().optional(),
+    }).parse(req.body);
+
+    const user = (req as any).user;
+    const result = await issueRegistrationRefund({
+      registrationId: id,
+      amount: body.amount,
+      reason: body.reason,
+      feeDescription: body.feeDescription,
+      originalDocumentNumber: body.originalDocumentNumber,
+      dryRun: body.dryRun,
+      userId: user?.userId,
+      userName: user?.name || user?.email,
+      req,
+    });
+    res.status(result.dryRun ? 200 : result.dbUpdated ? 201 : 207).json(result);
   } catch (error) {
     next(error);
   }

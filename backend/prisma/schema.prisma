@@ -472,6 +472,7 @@ model Instructor {
   workHourEntries WorkHourEntry[]
   fixedAdditions  InstructorFixedAddition[]
   expenseSuppliers InstructorExpenseSupplier[]
+  paymentRequests  FreelancerPaymentRequest[]
 
   @@map("instructors")
 }
@@ -581,6 +582,41 @@ model InstructorExpenseSupplier {
 
   @@index([instructorId])
   @@map("instructor_expense_suppliers")
+}
+
+// Monthly freelancer payment flow (services/freelancer-payment-requests.ts): one row per
+// freelancer per activity month. Tracks the invoice request, the Morning invoice found for it,
+// the CRM-vs-invoice check and which messages were sent (each *_at stamp = sent once).
+// Status: requested | missing_reminded | gap_notified | matched | deferred.
+model FreelancerPaymentRequest {
+  id                      String    @id @default(uuid())
+  instructorId            String    @map("instructor_id")
+  month                   String // activity month "YYYY-MM"
+  status                  String    @default("requested")
+  crmAmount               Decimal?  @map("crm_amount") @db.Decimal(12, 2)
+  invoiceAmount           Decimal?  @map("invoice_amount") @db.Decimal(12, 2)
+  invoiceAmountExcludeVat Decimal?  @map("invoice_amount_exclude_vat") @db.Decimal(12, 2)
+  // company_expenses.id of the (first) matched invoice; all ids in invoiceExpenseIds.
+  // No FK: Morning draft rows are deleted once approved.
+  invoiceExpenseId        String?   @map("invoice_expense_id")
+  invoiceExpenseIds       String[]  @default([]) @map("invoice_expense_ids")
+  underBilled             Boolean   @default(false) @map("under_billed")
+  requestedAt             DateTime? @map("requested_at")
+  invoiceFoundAt          DateTime? @map("invoice_found_at")
+  gapNotifiedAt           DateTime? @map("gap_notified_at")
+  deferredAt              DateTime? @map("deferred_at")
+  matchedAt               DateTime? @map("matched_at")
+  missingRemindedAt       DateTime? @map("missing_reminded_at")
+  lastCheckAt             DateTime? @map("last_check_at")
+  notes                   String?
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+
+  instructor Instructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  @@unique([instructorId, month])
+  @@index([month, status])
+  @@map("freelancer_payment_requests")
 }
 
 // Expected recurring supplier invoices ("don't forget"). Auto-detected from the

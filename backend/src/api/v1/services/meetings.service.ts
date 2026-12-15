@@ -1,4 +1,5 @@
 import { NotFoundError, ValidationError } from '../../../common/errors/index.js';
+import { ensureInstructorCoHostForMeetings } from '../../../services/google-meet.js';
 import { meetingsRepository, MeetingsRepository } from '../repositories/meetings.repository.js';
 import { logAudit } from '../../../utils/audit.js';
 import { prisma } from '../../../utils/prisma.js';
@@ -222,6 +223,13 @@ export class MeetingsService {
       instructorId: meeting.instructorId,
       scheduledDate: meeting.scheduledDate,
     });
+
+    // Substitute / instructor swap: the Meet space keeps its original co-hosts — add the new instructor.
+    if (meeting.instructorId !== existing.instructorId) {
+      await ensureInstructorCoHostForMeetings([meeting.id]).catch((err) =>
+        console.warn('[meetings] Meet co-host sync failed:', err)
+      );
+    }
 
     // Monthly-fixed orders: keep the month split in sync (no-op for per_meeting orders).
     await syncMonthlyFixedForCycle(existing.cycleId, [existing.scheduledDate, meeting.scheduledDate]);

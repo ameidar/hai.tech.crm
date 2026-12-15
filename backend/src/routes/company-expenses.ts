@@ -39,6 +39,7 @@ import {
   previousIsraelMonth,
   suggestFreelancerLinks,
 } from '../services/freelancer-expenses.js';
+import { listFreelancerPaymentRequests } from '../services/freelancer-payment-requests.js';
 
 // Company expenses (הוצאות החברה) — Morning expense mirror + recurring-invoice tracking.
 // Admin only.
@@ -378,6 +379,17 @@ companyExpensesRouter.get('/freelancers/reconciliation', async (req, res, next) 
   try {
     const month = z.string().regex(MONTH, 'חודש בפורמט YYYY-MM').optional().parse(req.query.month) ?? previousIsraelMonth();
     res.json(await buildFreelancerReconciliation(month));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/company-expenses/freelancers/payment-requests?month=YYYY-MM (default: previous Israel month)
+// Read-only status of the monthly freelancer payment-request flow.
+companyExpensesRouter.get('/freelancers/payment-requests', async (req, res, next) => {
+  try {
+    const month = z.string().regex(MONTH, 'חודש בפורמט YYYY-MM').optional().parse(req.query.month) ?? previousIsraelMonth();
+    res.json({ month, rows: await listFreelancerPaymentRequests(month) });
   } catch (error) {
     next(error);
   }

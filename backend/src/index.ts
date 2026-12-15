@@ -44,6 +44,7 @@ import { initMorningCreditSyncScheduler } from './services/morning-credit-sync-s
 import { initGoogleMeetArtifactsScheduler } from './services/google-meet-artifacts-scheduler.js';
 import { initLmsSignupNudgeScheduler } from './services/lms-signup-nudge.js';
 import { initCompanyExpensesScheduler } from './services/company-expenses-scheduler.js';
+import { initFreelancerPaymentScheduler } from './services/freelancer-payment-requests.js';
 import { reconcileOmerRegistrationPayment } from './services/omer-payment-reconciliation.js';
 import { autoConvertLeadsForPayment } from './services/lead-payment-evidence.js';
 import { forecastRouter } from './routes/forecast.js';
@@ -666,6 +667,7 @@ const start = async () => {
       initGoogleMeetArtifactsScheduler();
       initLmsSignupNudgeScheduler();
       initCompanyExpensesScheduler();
+      initFreelancerPaymentScheduler(); // off unless FREELANCER_PAY_FLOW_ENABLED=true
     }
 
     app.listen(config.port, () => {

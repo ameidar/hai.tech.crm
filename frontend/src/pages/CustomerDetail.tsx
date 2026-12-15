@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Phone, Mail, MapPin, Plus, Edit, Pencil, User, Trash2, BookOpen, MessageCircle, Send, Clock, CreditCard, FileText, GitMerge } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, RotateCcw, Phone, Mail, MapPin, Plus, Edit, Pencil, User, Trash2, BookOpen, MessageCircle, Send, Clock, CreditCard, FileText, GitMerge } from 'lucide-react';
 import { useCustomer, useStudents, useCreateStudent, useUpdateCustomer, useUpdateStudent, useDeleteStudent, useDeleteCustomer, useCycles, useCreateRegistration, useSendWhatsApp, useSendEmail, useCourses, useBranches, useInstructors, useCreateCycle } from '../hooks/useApi';
 import api from '../api/client';
 import PageHeader from '../components/ui/PageHeader';
@@ -12,6 +12,8 @@ import EmptyState from '../components/ui/EmptyState';
 import WooPayModal from '../components/WooPayModal';
 import CustomerWhatsAppPanel from '../components/CustomerWhatsAppPanel';
 import MergeCustomerModal from '../components/MergeCustomerModal';
+import RegistrationRefundModal from '../components/RegistrationRefundModal';
+import { useAuth } from '../context/AuthContext';
 import type { Customer, Student, Cycle, PaymentStatus, PaymentMethod, StudentGender } from '../types';
 import { studentGenderHebrew, paymentRecordStatusDisplay } from '../types';
 
@@ -75,6 +77,11 @@ export default function CustomerDetail() {
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [showPayModal, setShowPayModal] = useState(false);
   const [showMergeModal, setShowMergeModal] = useState(false);
+  const [refundTarget, setRefundTarget] = useState<{ id: string; title: string } | null>(null);
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  // Refunds issue Morning documents — admin/manager only (same as the backend), never read-only viewers.
+  const canRefund = !!user && (user.role === 'admin' || user.role === 'manager') && !user.isViewer;
 
   const { data: customer, isLoading } = useCustomer(id!);
   const { data: students } = useStudents(id);
@@ -422,13 +429,27 @@ export default function CustomerDetail() {
                           {student.registrations && student.registrations.length > 0 ? (
                             <div className="flex flex-col gap-1">
                               {student.registrations.map((reg: any) => (
-                                <Link
-                                  key={reg.id}
-                                  to={`/cycles/${reg.cycle?.id}`}
-                                  className="text-blue-600 hover:text-blue-800 hover:underline text-sm"
-                                >
-                                  {reg.cycle?.name || 'מחזור'}
-                                </Link>
+                                <div key={reg.id} className="flex items-center gap-2 flex-wrap">
+                                  <Link
+                                    to={`/cycles/${reg.cycle?.id}`}
+                                    className="text-blue-600 hover:text-blue-800 hover:underline text-sm"
+                                  >
+                                    {reg.cycle?.name || 'מחזור'}
+                                  </Link>
+                                  {Number(reg.refundAmount) > 0 && (
+                                    <span className="text-xs text-gray-500">זוכה ₪{Number(reg.refundAmount).toLocaleString('he-IL')}</span>
+                                  )}
+                                  {canRefund && reg.paymentStatus === 'paid' && Number(reg.amount) > 0 && (
+                                    <button
+                                      onClick={() => setRefundTarget({ id: reg.id, title: `${student.name} · ${reg.cycle?.name || 'מחזור'}` })}
+                                      className="inline-flex items-center gap-1 text-xs text-purple-700 border border-purple-200 rounded-md px-1.5 py-0.5 hover:bg-purple-50"
+                                      title="הפקת זיכוי במורנינג להרשמה זו"
+                                    >
+                                      <RotateCcw size={12} />
+                                      זיכוי / החזר
+                                    </button>
+                                  )}
+                                </div>
                               ))}
                             </div>
                           ) : (
@@ -594,6 +615,18 @@ export default function CustomerDetail() {
           customerName={customer.name}
           customerPhone={customer.phone}
           customerEmail={customer.email || undefined}
+        />
+      )}
+
+      {refundTarget && (
+        <RegistrationRefundModal
+          registrationId={refundTarget.id}
+          title={refundTarget.title}
+          onClose={() => setRefundTarget(null)}
+          onDone={() => {
+            queryClient.invalidateQueries({ queryKey: ['students', id] });
+            queryClient.invalidateQueries({ queryKey: ['payments'] });
+          }}
         />
       )}
 

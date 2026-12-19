@@ -180,11 +180,15 @@ export const recalculateInstructorPaymentsForCycle = async (cycleId: string) => 
     return { recalculated: 0 };
   }
 
+  const todayStr = new Intl.DateTimeFormat('sv', { timeZone: 'Asia/Jerusalem' }).format(new Date());
+  const today = new Date(todayStr);
+
   const meetings = await prisma.meeting.findMany({
     where: {
       cycleId,
       status: 'completed',
       deletedAt: null,
+      scheduledDate: { gte: today },
     },
     include: {
       instructor: true,

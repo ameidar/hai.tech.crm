@@ -345,7 +345,9 @@ tasksRouter.post('/', async (req, res, next) => {
       dueDate: (task as any).dueDate ?? parseDate(data.dueDate),
       createdBy: (task as any).createdBy ?? null,
       assignee: (task as any).assignee ?? null,
-    }).catch(() => {});
+    }).catch((err) => {
+      console.error('[SlackTaskNotify] failed:', err);
+    });
     if (task.status === 'completed') notifyCompletion(task.id).catch(() => {});
     res.status(201).json(task);
   } catch (error) {

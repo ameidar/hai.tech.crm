@@ -22,6 +22,7 @@ import { leadsRouter } from './routes/leads.js';
 import { institutionalOrdersRouter } from './routes/institutional-orders.js';
 import { payingBodiesRouter } from './routes/paying-bodies.js';
 import { botConfigRouter } from './routes/bot-config.js';
+import { tasksRouter } from './routes/tasks.js';
 
 /**
  * API v1 Router
@@ -83,6 +84,7 @@ router.use('/audit-logs', auditLogsRouter);
 router.use('/institutional-orders', institutionalOrdersRouter);
 router.use('/paying-bodies', payingBodiesRouter);
 router.use('/bot-config', botConfigRouter);
+router.use('/tasks', tasksRouter);
 
 // =============================================================================
 // Error Handler (must be last)

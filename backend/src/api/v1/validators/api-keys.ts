@@ -29,6 +29,8 @@ export const AVAILABLE_SCOPES = [
   'read:leads',
   'write:leads',
   'read:payments',
+  'read:tasks',
+  'write:tasks',
   // Ops/admin API (v1.62.0)
   'read:institutional_orders',
   'write:institutional_orders',

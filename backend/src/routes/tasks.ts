@@ -299,6 +299,7 @@ tasksRouter.get('/:id', async (req, res, next) => {
 // POST /api/tasks
 tasksRouter.post('/', async (req, res, next) => {
   try {
+    console.log('[Tasks] POST /api/tasks received');
     const data = createTaskSchema.parse(req.body);
     await assertActiveAssignee(data.assigneeId);
     const completionPayload = {

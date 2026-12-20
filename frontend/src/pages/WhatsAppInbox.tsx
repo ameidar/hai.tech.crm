@@ -1743,31 +1743,44 @@ export default function WhatsAppInbox() {
               const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
               shouldAutoScrollRef.current = distanceFromBottom < 120;
             }}
-            className="flex-1 min-h-0 overflow-y-auto p-3 md:p-4 space-y-2"
+            className="flex-1 min-h-0 overflow-y-auto px-3 md:px-6 py-4 space-y-1"
+            style={{ backgroundColor: '#efeae2', backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'200\' height=\'200\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cdefs%3E%3Cpattern id=\'p\' width=\'40\' height=\'40\' patternUnits=\'userSpaceOnUse\'%3E%3Ccircle cx=\'20\' cy=\'20\' r=\'1\' fill=\'%23d5cfc6\' opacity=\'.5\'/%3E%3C/pattern%3E%3C/defs%3E%3Crect width=\'200\' height=\'200\' fill=\'url(%23p)\'/%3E%3C/svg%3E")' }}
           >
             {visibleMessages.length === 0 && (
-              <div className="text-center text-gray-400 text-sm mt-8">
+              <div className="text-center text-gray-500 text-sm mt-8 bg-white/80 rounded-lg px-4 py-3 mx-auto w-fit">
                 {messages.length === 0 ? 'טוען הודעות...' : 'אין הודעות בערוץ הזה'}
               </div>
             )}
-            {visibleMessages.map(msg => {
+            {visibleMessages.map((msg, idx) => {
               const isGreen = isGreenMessage(msg.waMessageId);
+              const prevMsg = idx > 0 ? visibleMessages[idx - 1] : null;
+              const msgDate = new Date(msg.createdAt).toDateString();
+              const prevDate = prevMsg ? new Date(prevMsg.createdAt).toDateString() : null;
+              const showDateSep = !prevMsg || msgDate !== prevDate;
+              const sameSenderAsPrev = prevMsg && prevMsg.direction === msg.direction && !showDateSep;
               return (
-              <div
-                key={msg.id}
-                className={`flex ${msg.direction === 'outbound' ? 'justify-start' : 'justify-end'}`}
-              >
+              <React.Fragment key={msg.id}>
+                {showDateSep && (
+                  <div className="flex items-center justify-center py-3">
+                    <span className="bg-white/90 text-gray-600 text-xs font-medium px-4 py-1.5 rounded-lg shadow-sm">
+                      {new Date(msg.createdAt).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+                    </span>
+                  </div>
+                )}
                 <div
-                  className={`max-w-[85%] md:max-w-[70%] px-3 py-2 rounded-2xl text-sm shadow-sm ${
+                  className={`flex ${msg.direction === 'outbound' ? 'justify-start' : 'justify-end'} ${sameSenderAsPrev ? 'mt-0.5' : 'mt-3'}`}
+                >
+                <div
+                  className={`max-w-[85%] md:max-w-[65%] px-3.5 py-2 rounded-xl shadow-md ${
                     isGreen
                       ? msg.direction === 'outbound'
-                        ? 'bg-emerald-700 text-white rounded-br-sm border border-emerald-800'
-                        : 'bg-white text-gray-900 rounded-bl-sm border-2 border-emerald-300'
+                        ? 'bg-emerald-700 text-white rounded-br-none'
+                        : 'bg-white text-gray-900 rounded-bl-none border-2 border-emerald-300'
                       : msg.direction === 'outbound'
                         ? msg.isAiGenerated
-                          ? 'bg-purple-100 text-purple-900 rounded-br-sm'
-                          : 'bg-green-500 text-white rounded-br-sm'
-                        : 'bg-white text-gray-800 rounded-bl-sm border border-gray-100'
+                          ? 'bg-purple-50 text-purple-900 rounded-br-none border border-purple-200'
+                          : 'bg-[#d9fdd3] text-gray-900 rounded-br-none'
+                        : 'bg-white text-gray-900 rounded-bl-none'
                   }`}
                 >
                   {isGreen && (
@@ -1779,28 +1792,29 @@ export default function WhatsAppInbox() {
                     </div>
                   )}
                   {msg.isAiGenerated && (
-                    <div className="flex items-center gap-1 mb-1 text-purple-500 text-xs">
-                      <Bot size={10} /> AI
+                    <div className="flex items-center gap-1 mb-1 text-purple-500 text-xs font-medium">
+                      <Bot size={11} /> AI
                     </div>
                   )}
-                  <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
-                  <div className={`flex items-center justify-end gap-1 mt-1 ${
+                  <p className="whitespace-pre-wrap leading-relaxed text-[15px]">{msg.content}</p>
+                  <div className={`flex items-center justify-end gap-1.5 mt-1 ${
                     isGreen && msg.direction === 'outbound'
-                      ? 'text-emerald-50'
-                      : msg.direction === 'outbound' && !msg.isAiGenerated
-                        ? 'text-green-100'
-                        : 'text-gray-400'
+                      ? 'text-emerald-200'
+                      : 'text-gray-500'
                   }`}>
-                    <span className="text-xs">{formatTime(msg.createdAt)}</span>
+                    <span className="text-[11px]">
+                      {new Date(msg.createdAt).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
                     {msg.direction === 'outbound' && <StatusIcon status={msg.status} />}
                   </div>
                   {msg.direction === 'outbound' && msg.status === 'failed' && (
-                    <div className="mt-1 text-xs bg-red-50 text-red-700 rounded px-2 py-1">
+                    <div className="mt-1.5 text-xs bg-red-50 text-red-700 rounded-lg px-2.5 py-1.5 border border-red-200">
                       לא נמסרה: {failureReason(msg.errorCode, msg.errorMessage)}
                     </div>
                   )}
                 </div>
               </div>
+              </React.Fragment>
               );
             })}
             <div ref={messagesEndRef} />

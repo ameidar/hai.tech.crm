@@ -56,6 +56,9 @@ export const config = {
   vapiAssistantId: process.env.VAPI_ASSISTANT_ID || '',
   vapiPhoneNumberId: process.env.VAPI_PHONE_NUMBER_ID || '',
 
+  // Slack incoming webhook for task notifications
+  slackTaskWebhookUrl: process.env.SLACK_TASK_WEBHOOK_URL || '',
+
   // WooCommerce payments — LEGACY. Only used when PAYMENTS_PROVIDER=woocommerce, for
   // pay pages of links created before the switch, and the Woo backup sync. New links go
   // through Morning payment forms (services/morning-payment-link.ts).

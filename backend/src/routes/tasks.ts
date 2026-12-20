@@ -8,6 +8,7 @@ import { config } from '../config.js';
 import { sendWhatsApp } from '../services/messaging.js';
 import { sendEmail } from '../services/email/sender.js';
 import { rebuildTaskReminders } from '../services/task-reminders.js';
+import { notifySlackNewTask } from '../services/slack-task-notify.js';
 
 export const tasksRouter = Router();
 
@@ -335,6 +336,16 @@ tasksRouter.post('/', async (req, res, next) => {
     rebuildTaskReminders(task.id).catch((error) => {
       console.error('[Tasks] failed to rebuild reminders:', error);
     });
+    notifySlackNewTask({
+      id: task.id,
+      title: (task as any).title ?? data.title,
+      description: (task as any).description ?? data.description,
+      priority: (task as any).priority ?? data.priority ?? 'normal',
+      status: (task as any).status ?? data.status ?? 'new',
+      dueDate: (task as any).dueDate ?? parseDate(data.dueDate),
+      createdBy: (task as any).createdBy ?? null,
+      assignee: (task as any).assignee ?? null,
+    }).catch(() => {});
     if (task.status === 'completed') notifyCompletion(task.id).catch(() => {});
     res.status(201).json(task);
   } catch (error) {

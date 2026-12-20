@@ -31,8 +31,12 @@ function taskUrl(id: string) {
 }
 
 export async function notifySlackNewTask(task: SlackTaskPayload): Promise<void> {
+  console.log(`[SlackTaskNotify] called for task ${task.id}`);
   const url = config.slackTaskWebhookUrl;
-  if (!url) return;
+  if (!url) {
+    console.warn('[SlackTaskNotify] no webhook URL configured, skipping');
+    return;
+  }
 
   const emoji = priorityEmoji[task.priority] || '🔵';
   const priorityLabel = priorityLabels[task.priority] || task.priority;
@@ -86,6 +90,7 @@ export async function notifySlackNewTask(task: SlackTaskPayload): Promise<void> 
   ];
 
   try {
+    console.log(`[SlackTaskNotify] sending webhook for task ${task.id}…`);
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -93,6 +98,8 @@ export async function notifySlackNewTask(task: SlackTaskPayload): Promise<void> 
     });
     if (!response.ok) {
       console.error(`[SlackTaskNotify] webhook returned ${response.status}: ${await response.text()}`);
+    } else {
+      console.log(`[SlackTaskNotify] webhook sent OK for task ${task.id}`);
     }
   } catch (error) {
     console.error('[SlackTaskNotify] failed to send webhook:', error);

@@ -750,6 +750,13 @@ meetingsRouter.put('/:id', async (req, res, next) => {
       await checkAndSendMeetingReportQualityAlert(id, 'instructor-meeting-update');
     }
 
+    // Substitute / instructor swap: the Meet space keeps its original co-hosts — add the new instructor.
+    if (data.instructorId && data.instructorId !== existingMeeting.instructorId) {
+      await googleMeetService.ensureInstructorCoHostForMeetings([id]).catch((err) =>
+        console.warn('[meetings] Meet co-host sync failed:', err)
+      );
+    }
+
     // Audit log for meeting updates - capture all changed fields
     const auditOldRecord = {
       status: existingMeeting.status,

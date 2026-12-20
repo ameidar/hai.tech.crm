@@ -40,10 +40,12 @@ export async function notifySlackNewTask(task: SlackTaskPayload): Promise<void> 
   const creator = task.createdBy?.name || 'לא ידוע';
   const assignee = task.assignee?.name || 'לא הוקצה';
 
+  const shortId = task.id.slice(0, 8);
+
   const blocks = [
     {
       type: 'header',
-      text: { type: 'plain_text', text: `${emoji} משימה חדשה`, emoji: true },
+      text: { type: 'plain_text', text: `${emoji} משימה חדשה [${shortId}]`, emoji: true },
     },
     {
       type: 'section',
@@ -58,10 +60,17 @@ export async function notifySlackNewTask(task: SlackTaskPayload): Promise<void> 
     {
       type: 'section',
       fields: [
+        { type: 'mrkdwn', text: `*מזהה:* \`${task.id}\`` },
         { type: 'mrkdwn', text: `*עדיפות:* ${priorityLabel}` },
         { type: 'mrkdwn', text: `*יעד:* ${due}` },
         { type: 'mrkdwn', text: `*יוצר:* ${creator}` },
         { type: 'mrkdwn', text: `*מוקצה:* ${assignee}` },
+      ],
+    },
+    {
+      type: 'context',
+      elements: [
+        { type: 'mrkdwn', text: `משימה ${task.id} | <${taskUrl(task.id)}|פתיחה ב-CRM>` },
       ],
     },
     {

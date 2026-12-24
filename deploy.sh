@@ -17,6 +17,17 @@ fi
 echo "📥 Pulling latest from main..."
 git pull origin main
 
+# Validate .env against docker-compose.yml
+if [ "${SKIP_ENV_CHECK:-}" != "1" ]; then
+  echo ""
+  ./scripts/validate-env.sh docker-compose.yml .env
+  echo ""
+fi
+
+# Snapshot container env before deploy (for post-deploy diff)
+ENV_BEFORE=$(mktemp)
+docker exec haitech-api env 2>/dev/null | sort > "$ENV_BEFORE" || true
+
 # Capture version metadata (passed as Docker build args)
 export APP_VERSION=$(node -p "require('./backend/package.json').version")
 export COMMIT_SHA=$(git rev-parse --short HEAD)
@@ -48,6 +59,17 @@ docker exec haitech-api npx prisma migrate deploy || echo "⚠️  Migration war
 # NOTE: Git tagging is intentionally NOT done from production.
 # Run `scripts/tag-release.sh` from the dev machine (187.124.2.69) after merge to main
 # to create and push the vX.Y.Z tag. Production has no git write credentials by design.
+
+# Post-deploy env diff
+ENV_AFTER=$(mktemp)
+docker exec haitech-api env 2>/dev/null | sort > "$ENV_AFTER" || true
+DIFF=$(diff "$ENV_BEFORE" "$ENV_AFTER" || true)
+rm -f "$ENV_BEFORE" "$ENV_AFTER"
+if [ -n "$DIFF" ]; then
+  echo ""
+  echo "🔄 Env changes after deploy:"
+  echo "$DIFF" | grep -E '^[<>]' | grep -v -E '(HOSTNAME|HOME|PATH|PWD|SHLVL)' | head -30
+fi
 
 # Verify
 echo ""

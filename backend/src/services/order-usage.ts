@@ -16,7 +16,7 @@
 import { prisma } from '../utils/prisma.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { logAudit } from '../utils/audit.js';
-import { meetingBillingUnits } from '../utils/revenue.js';
+import { fixedMeetingRevenue, meetingBillingUnits } from '../utils/revenue.js';
 import { applyBillingUnitsToCycle } from './billing-units.js';
 import { billedMeetingIds } from './billed-meetings.js';
 
@@ -117,8 +117,16 @@ export async function getOrderUsage(orderId: string): Promise<OrderUsage> {
     for (const m of cycle.meetings) {
       const kind = usageKind(m);
       if (!kind) continue;
-      if (kind === 'used') moneyUsed += num(m.revenue);
-      else moneyReserved += num(m.revenue);
+      // Unit-billed fixed cycles use the same effective units and unit price for both
+      // the money bucket and the order-line bucket. A newly added replacement meeting
+      // may still have stale/zero stored revenue; that must not make the two summaries
+      // disagree. Non-unit cycles continue to use their stored meeting revenue.
+      const meetingRevenue = cycle.type === 'institutional_fixed'
+        && (num(m.billingUnitPrice) > 0 || num(cycle.billingUnitPrice) > 0)
+        ? fixedMeetingRevenue(cycle, m)
+        : num(m.revenue);
+      if (kind === 'used') moneyUsed += meetingRevenue;
+      else moneyReserved += meetingRevenue;
 
       if (cycle.type !== 'institutional_fixed') continue;
       const lineId = m.orderLineId ?? cycle.orderLineId;

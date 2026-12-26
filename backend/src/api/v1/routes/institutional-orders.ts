@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { authenticate } from '../middleware/auth.js';
 import { requireScopeOrRole } from '../middleware/scope-check.js';
 import { validate, validateParams, validateQuery } from '../middleware/validate.js';
@@ -10,6 +11,13 @@ import {
   createInstitutionalOrder,
   updateInstitutionalOrder,
 } from '../../../services/institutional-orders.service.js';
+import {
+  listOrderLines,
+  createOrderLine,
+  updateOrderLine,
+  deleteOrderLine,
+  getOrderUsage,
+} from '../../../services/order-usage.js';
 
 /**
  * Institutional orders (הזמנות מוסדיות) — v1 ops API.
@@ -75,6 +83,85 @@ router.put(
   async (req, res, next) => {
     try {
       sendSuccess(res, await updateInstitutionalOrder(req.params.id, req.body, req));
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// ─── Order lines (billing units) ─────────────────────────────────────────────
+
+const orderLineSchema = z.object({
+  label: z.string().trim().min(1).max(60),
+  unitMinutes: z.number().int().positive().optional().nullable(),
+  unitPrice: z.number().nonnegative(),
+  quantity: z.number().positive(),
+  notes: z.string().optional().nullable(),
+  sortOrder: z.number().int().optional(),
+});
+
+router.get(
+  '/:id/lines',
+  requireScopeOrRole('read:institutional_orders', READ_ROLES),
+  validateParams(opsIdParamSchema),
+  async (req, res, next) => {
+    try {
+      sendSuccess(res, await listOrderLines(req.params.id));
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.post(
+  '/:id/lines',
+  requireScopeOrRole('write:institutional_orders', WRITE_ROLES),
+  validateParams(opsIdParamSchema),
+  async (req, res, next) => {
+    try {
+      const line = await createOrderLine(req.params.id, orderLineSchema.parse(req.body));
+      sendCreated(res, line);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.put(
+  '/:id/lines/:lineId',
+  requireScopeOrRole('write:institutional_orders', WRITE_ROLES),
+  async (req, res, next) => {
+    try {
+      const line = await updateOrderLine(req.params.id, req.params.lineId, orderLineSchema.partial().parse(req.body));
+      sendSuccess(res, line);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.delete(
+  '/:id/lines/:lineId',
+  requireScopeOrRole('write:institutional_orders', WRITE_ROLES),
+  async (req, res, next) => {
+    try {
+      await deleteOrderLine(req.params.id, req.params.lineId);
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// ─── Usage summary ───────────────────────────────────────────────────────────
+
+router.get(
+  '/:id/usage',
+  requireScopeOrRole('read:institutional_orders', READ_ROLES),
+  validateParams(opsIdParamSchema),
+  async (req, res, next) => {
+    try {
+      sendSuccess(res, await getOrderUsage(req.params.id));
     } catch (error) {
       next(error);
     }

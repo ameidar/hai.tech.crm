@@ -57,6 +57,30 @@ describe('getOrderUsage', () => {
     expect(u.warnings).toEqual([expect.stringContaining('חריגה ב"יום יריד"')]);
   });
 
+  it('derives reserved money from the same billing units as the line when stored revenue is stale', async () => {
+    prismaMock.institutionalOrder.findUnique.mockResolvedValue({
+      id: 'o1', totalAmount: 3000, estimatedTotal: null,
+      lines: [
+        { id: 'L1', label: 'שעה אקדמית', unitMinutes: 45, unitPrice: 250, quantity: 12 },
+      ],
+      cycles: [{
+        id: 'c1', type: 'institutional_fixed', orderLineId: 'L1', billingUnitPrice: 250, billingUnitsPerMeeting: 3,
+        meetings: [
+          m('postponed', 0),
+          m('scheduled', 750),
+          m('scheduled', 750),
+          m('scheduled', 750),
+          // Replacement meeting was added with stale stored revenue, but still reserves 3 units.
+          m('scheduled', 0),
+        ],
+      }],
+    });
+
+    const u = await getOrderUsage('o1');
+    expect(u.money).toEqual({ ordered: 3000, used: 0, reserved: 3000, available: 0, status: 'low' });
+    expect(u.lines[0]).toMatchObject({ ordered: 12, used: 0, reserved: 12, available: 0, status: 'low' });
+  });
+
   it('orders without lines are tracked by money only; low = ≤10% left', async () => {
     prismaMock.institutionalOrder.findUnique.mockResolvedValue({
       id: 'o1', totalAmount: null, estimatedTotal: 1000, lines: [],

@@ -29,10 +29,23 @@ const createTaskSchema = z.object({
   assigneeId: z.string().uuid().optional().nullable(),
 });
 
+const updateTaskSchema = z.object({
+  title: z.string().trim().min(2).optional(),
+  description: z.string().trim().optional().nullable(),
+  status: z.nativeEnum(TaskStatus).optional(),
+  priority: z.nativeEnum(TaskPriority).optional(),
+  dueDate: z.string().datetime().optional().nullable(),
+  assigneeId: z.string().uuid().optional().nullable(),
+});
+
 const taskQuerySchema = z.object({
   status: z.nativeEnum(TaskStatus).optional(),
+  priority: z.nativeEnum(TaskPriority).optional(),
   assigneeId: z.string().uuid().optional(),
   createdById: z.string().uuid().optional(),
+  search: z.string().optional(),
+  dueFrom: z.string().optional(),
+  dueTo: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -49,10 +62,22 @@ function parseDate(value?: string | null) {
 router.get('/', async (req, res, next) => {
   try {
     const query = taskQuerySchema.parse(req.query);
-    const where: Prisma.TaskWhereInput = {};
+    const where: Prisma.TaskWhereInput = { deletedAt: null };
     if (query.status) where.status = query.status;
+    if (query.priority) where.priority = query.priority;
     if (query.assigneeId) where.assigneeId = query.assigneeId;
     if (query.createdById) where.createdById = query.createdById;
+    if (query.search) {
+      where.OR = [
+        { title: { contains: query.search, mode: 'insensitive' } },
+        { description: { contains: query.search, mode: 'insensitive' } },
+      ];
+    }
+    if (query.dueFrom || query.dueTo) {
+      where.dueDate = {};
+      if (query.dueFrom) where.dueDate.gte = new Date(query.dueFrom);
+      if (query.dueTo) where.dueDate.lte = new Date(query.dueTo);
+    }
 
     const [tasks, total] = await Promise.all([
       prisma.task.findMany({
@@ -66,6 +91,23 @@ router.get('/', async (req, res, next) => {
     ]);
 
     sendSuccess(res, { data: tasks, pagination: { total, limit: query.limit, offset: query.offset } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * GET /tasks/users
+ * List assignable users
+ */
+router.get('/users', async (_req, res, next) => {
+  try {
+    const users = await prisma.user.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true, email: true, role: true },
+      orderBy: [{ role: 'asc' }, { name: 'asc' }],
+    });
+    sendSuccess(res, users);
   } catch (error) {
     next(error);
   }
@@ -138,6 +180,57 @@ router.post('/', requireScopeOrRole('write:tasks', TASK_WRITE_ROLES), async (req
     });
 
     sendCreated(res, task);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * PATCH /tasks/:id
+ * Update a task. API key: write:tasks. JWT: admin / manager / operations_manager.
+ */
+router.patch('/:id', requireScopeOrRole('write:tasks', TASK_WRITE_ROLES), async (req, res, next) => {
+  try {
+    const data = updateTaskSchema.parse(req.body);
+
+    const existing = await prisma.task.findFirst({
+      where: { id: req.params.id, deletedAt: null },
+    });
+    if (!existing) return res.status(404).json({ error: 'Task not found' });
+
+    if (data.assigneeId) {
+      const assignee = await prisma.user.findFirst({
+        where: { id: data.assigneeId, isActive: true },
+        select: { id: true },
+      });
+      if (!assignee) {
+        return res.status(400).json({ error: 'המשתמש שהוקצה למשימה לא נמצא או אינו פעיל' });
+      }
+    }
+
+    const isCompleting = data.status === 'completed' && existing.status !== 'completed';
+    const isReopening = data.status && data.status !== 'completed' && existing.status === 'completed';
+
+    const task = await prisma.task.update({
+      where: { id: existing.id },
+      data: {
+        ...(data.title !== undefined && { title: data.title }),
+        ...(data.description !== undefined && { description: data.description || null }),
+        ...(data.status !== undefined && { status: data.status }),
+        ...(data.priority !== undefined && { priority: data.priority }),
+        ...(data.dueDate !== undefined && { dueDate: parseDate(data.dueDate) }),
+        ...(data.assigneeId !== undefined && { assigneeId: data.assigneeId || null }),
+        ...(isCompleting && { completedAt: new Date(), completedById: req.user!.userId }),
+        ...(isReopening && { completedAt: null, completedById: null }),
+      },
+      include: taskInclude,
+    });
+
+    rebuildTaskReminders(task.id).catch((error) => {
+      console.error('[Tasks/v1] failed to rebuild reminders:', error);
+    });
+
+    sendSuccess(res, task);
   } catch (error) {
     next(error);
   }

@@ -18,6 +18,12 @@ const taskInclude = {
   createdBy: { select: { id: true, name: true, email: true, role: true } },
   assignee: { select: { id: true, name: true, email: true, role: true } },
   completedBy: { select: { id: true, name: true, email: true, role: true } },
+  parentTask: { select: { id: true, title: true, status: true } },
+  subtasks: {
+    where: { deletedAt: null },
+    select: { id: true, title: true, status: true, blockingField: true, assignee: { select: { id: true, name: true } }, completionSummary: true },
+    orderBy: { createdAt: 'asc' as const },
+  },
 } satisfies Prisma.TaskInclude;
 
 const createTaskSchema = z.object({
@@ -27,6 +33,8 @@ const createTaskSchema = z.object({
   priority: z.nativeEnum(TaskPriority).optional(),
   dueDate: z.string().datetime().optional().nullable(),
   assigneeId: z.string().uuid().optional().nullable(),
+  parentTaskId: z.string().uuid().optional().nullable(),
+  blockingField: z.string().trim().optional().nullable(),
 });
 
 const updateTaskSchema = z.object({
@@ -43,6 +51,7 @@ const taskQuerySchema = z.object({
   priority: z.nativeEnum(TaskPriority).optional(),
   assigneeId: z.string().uuid().optional(),
   createdById: z.string().uuid().optional(),
+  parentTaskId: z.string().uuid().optional(),
   search: z.string().optional(),
   dueFrom: z.string().optional(),
   dueTo: z.string().optional(),
@@ -67,6 +76,7 @@ router.get('/', async (req, res, next) => {
     if (query.priority) where.priority = query.priority;
     if (query.assigneeId) where.assigneeId = query.assigneeId;
     if (query.createdById) where.createdById = query.createdById;
+    if (query.parentTaskId) where.parentTaskId = query.parentTaskId;
     if (query.search) {
       where.OR = [
         { title: { contains: query.search, mode: 'insensitive' } },
@@ -149,6 +159,11 @@ router.post('/', requireScopeOrRole('write:tasks', TASK_WRITE_ROLES), async (req
       }
     }
 
+    if (data.parentTaskId) {
+      const parent = await prisma.task.findFirst({ where: { id: data.parentTaskId, deletedAt: null } });
+      if (!parent) return res.status(400).json({ error: 'משימת ההורה לא נמצאה' });
+    }
+
     const task = await prisma.task.create({
       data: {
         title: data.title,
@@ -158,6 +173,8 @@ router.post('/', requireScopeOrRole('write:tasks', TASK_WRITE_ROLES), async (req
         dueDate: parseDate(data.dueDate),
         createdById: req.user!.userId,
         assigneeId: data.assigneeId || null,
+        parentTaskId: data.parentTaskId || null,
+        blockingField: data.blockingField || null,
       },
       include: taskInclude,
     });

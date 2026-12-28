@@ -266,6 +266,8 @@ model Task {
   completionDetails String?  @map("completion_details")
   completionLink    String?  @map("completion_link")
   requiresCompletionLink Boolean @default(false) @map("requires_completion_link")
+  parentTaskId  String?      @map("parent_task_id")
+  blockingField String?      @map("blocking_field")
   createdAt     DateTime     @default(now()) @map("created_at")
   updatedAt     DateTime     @updatedAt @map("updated_at")
   deletedAt     DateTime?    @map("deleted_at")
@@ -273,6 +275,8 @@ model Task {
   createdBy   User           @relation("TaskCreatedBy", fields: [createdById], references: [id])
   assignee    User?          @relation("TaskAssignee", fields: [assigneeId], references: [id])
   completedBy User?          @relation("TaskCompletedBy", fields: [completedById], references: [id])
+  parentTask  Task?          @relation("TaskSubtasks", fields: [parentTaskId], references: [id])
+  subtasks    Task[]         @relation("TaskSubtasks")
   reminders   TaskReminder[]
 
   @@index([status])
@@ -280,6 +284,7 @@ model Task {
   @@index([assigneeId])
   @@index([createdById])
   @@index([dueDate])
+  @@index([parentTaskId])
   @@map("tasks")
 }
 

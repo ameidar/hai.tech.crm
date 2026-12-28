@@ -20,6 +20,12 @@ const taskInclude = {
   createdBy: { select: { id: true, name: true, email: true, phone: true, role: true } },
   assignee: { select: { id: true, name: true, email: true, phone: true, role: true } },
   completedBy: { select: { id: true, name: true, email: true, role: true } },
+  parentTask: { select: { id: true, title: true, status: true } },
+  subtasks: {
+    where: { deletedAt: null },
+    select: { id: true, title: true, status: true, blockingField: true, assignee: { select: { id: true, name: true } }, completionSummary: true },
+    orderBy: { createdAt: 'asc' as const },
+  },
 } satisfies Prisma.TaskInclude;
 
 const createTaskSchema = z.object({
@@ -33,6 +39,8 @@ const createTaskSchema = z.object({
   completionDetails: z.string().trim().optional().nullable(),
   completionLink: z.string().trim().optional().nullable(),
   requiresCompletionLink: z.boolean().optional(),
+  parentTaskId: z.string().uuid().optional().nullable(),
+  blockingField: z.string().trim().optional().nullable(),
 });
 
 const updateTaskSchema = z.object({
@@ -160,6 +168,33 @@ async function notifyAssignment(taskId: string, previousAssigneeId?: string | nu
   }
 }
 
+async function propagateSubtaskCompletion(taskId: string) {
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    select: { id: true, parentTaskId: true, blockingField: true, completionSummary: true, completionDetails: true, title: true },
+  });
+  if (!task?.parentTaskId) return;
+
+  const parent = await prisma.task.findUnique({
+    where: { id: task.parentTaskId },
+    include: { subtasks: { where: { deletedAt: null }, select: { id: true, status: true } } },
+  });
+  if (!parent) return;
+
+  const fieldNote = task.blockingField ? ` [${task.blockingField}]` : '';
+  const appendLine = `\n---\n✅ משימת משנה הושלמה${fieldNote}: ${task.title}\n${task.completionSummary || ''}`;
+  await prisma.task.update({
+    where: { id: parent.id },
+    data: { description: (parent.description || '') + appendLine },
+  });
+
+  const allDone = parent.subtasks.every((s) => s.id === task.id ? true : s.status === 'completed');
+  if (allDone && parent.status === 'in_progress') {
+    // Don't auto-complete the parent — just log that all subtasks are done
+    console.log(`[Tasks] all subtasks completed for parent ${parent.id}`);
+  }
+}
+
 async function notifyCompletion(taskId: string) {
   const task = await prisma.task.findUnique({
     where: { id: taskId },
@@ -237,9 +272,14 @@ tasksRouter.get('/', async (req, res, next) => {
       search,
       dueFrom,
       dueTo,
+      parentTaskId,
     } = req.query;
 
     const where: Prisma.TaskWhereInput = { deletedAt: null };
+
+    if (typeof parentTaskId === 'string') {
+      where.parentTaskId = parentTaskId || null;
+    }
 
     if (!canSeeAll(req.user!.role)) {
       where.OR = [{ assigneeId: req.user!.userId }, { createdById: req.user!.userId }];
@@ -312,6 +352,11 @@ tasksRouter.post('/', async (req, res, next) => {
     };
     if (data.status === 'completed') assertCompletionProof(completionPayload);
 
+    if (data.parentTaskId) {
+      const parent = await prisma.task.findFirst({ where: { id: data.parentTaskId, deletedAt: null } });
+      if (!parent) throw new AppError(400, 'משימת ההורה לא נמצאה');
+    }
+
     const task = await prisma.task.create({
       data: {
         title: data.title,
@@ -325,6 +370,8 @@ tasksRouter.post('/', async (req, res, next) => {
         completionSummary: completionPayload.completionSummary,
         completionDetails: completionPayload.completionDetails,
         completionLink: completionPayload.completionLink,
+        parentTaskId: data.parentTaskId || null,
+        blockingField: data.blockingField || null,
         ...(data.status === 'completed' && {
           completedAt: new Date(),
           completedById: req.user!.userId,
@@ -349,7 +396,10 @@ tasksRouter.post('/', async (req, res, next) => {
     }).catch((err) => {
       console.error('[SlackTaskNotify] failed:', err);
     });
-    if (task.status === 'completed') notifyCompletion(task.id).catch(() => {});
+    if (task.status === 'completed') {
+      notifyCompletion(task.id).catch(() => {});
+      propagateSubtaskCompletion(task.id).catch(() => {});
+    }
     res.status(201).json(task);
   } catch (error) {
     next(error);
@@ -403,7 +453,12 @@ tasksRouter.patch('/:id', async (req, res, next) => {
     rebuildTaskReminders(task.id).catch((error) => {
       console.error('[Tasks] failed to rebuild reminders:', error);
     });
-    if (isCompleting) notifyCompletion(task.id).catch(() => {});
+    if (isCompleting) {
+      notifyCompletion(task.id).catch(() => {});
+      propagateSubtaskCompletion(task.id).catch((err) => {
+        console.error('[Tasks] failed to propagate subtask completion:', err);
+      });
+    }
     res.json(task);
   } catch (error) {
     next(error);

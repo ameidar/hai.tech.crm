@@ -1,5 +1,5 @@
 -- AlterTable
-ALTER TABLE "tasks" ADD COLUMN "parent_task_id" UUID;
+ALTER TABLE "tasks" ADD COLUMN "parent_task_id" TEXT;
 ALTER TABLE "tasks" ADD COLUMN "blocking_field" TEXT;
 
 -- CreateIndex

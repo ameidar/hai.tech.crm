@@ -25,7 +25,7 @@ const CYCLE_WRITE_ROLES = ['admin', 'manager', 'operations_manager'] as const; /
  * GET /cycles
  * List all cycles with pagination and filters
  */
-router.get('/', validateQuery(cycleQuerySchema), (req, res, next) => {
+router.get('/', requireApiKeyScope('read:cycles'), validateQuery(cycleQuerySchema), (req, res, next) => {
   cyclesController.list(req, res, next);
 });
 
@@ -33,7 +33,7 @@ router.get('/', validateQuery(cycleQuerySchema), (req, res, next) => {
  * GET /cycles/:id
  * Get single cycle by ID with full details
  */
-router.get('/:id', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id', requireApiKeyScope('read:cycles'), validateParams(idParamSchema), (req, res, next) => {
   cyclesController.getById(req, res, next);
 });
 
@@ -86,7 +86,7 @@ router.delete('/:id', requireApiKeyScope('write:cycles'), managerOrAdmin, valida
  * GET /cycles/:id/meetings
  * Get meetings of a cycle
  */
-router.get('/:id/meetings', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id/meetings', requireApiKeyScope('read:cycles'), validateParams(idParamSchema), (req, res, next) => {
   cyclesController.getMeetings(req, res, next);
 });
 
@@ -94,7 +94,7 @@ router.get('/:id/meetings', validateParams(idParamSchema), (req, res, next) => {
  * GET /cycles/:id/registrations
  * Get registrations of a cycle
  */
-router.get('/:id/registrations', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id/registrations', requireApiKeyScope('read:cycles'), validateParams(idParamSchema), (req, res, next) => {
   cyclesController.getRegistrations(req, res, next);
 });
 

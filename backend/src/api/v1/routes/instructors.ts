@@ -28,7 +28,7 @@ router.use(authenticate);
  * GET /instructors
  * List all instructors with pagination and filters
  */
-router.get('/', validateQuery(instructorQuerySchema), (req, res, next) => {
+router.get('/', requireApiKeyScope('read:instructors'), validateQuery(instructorQuerySchema), (req, res, next) => {
   instructorsController.list(req, res, next);
 });
 
@@ -36,7 +36,7 @@ router.get('/', validateQuery(instructorQuerySchema), (req, res, next) => {
  * GET /instructors/:id
  * Get single instructor by ID
  */
-router.get('/:id', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id', requireApiKeyScope('read:instructors'), validateParams(idParamSchema), (req, res, next) => {
   instructorsController.getById(req, res, next);
 });
 
@@ -74,7 +74,7 @@ router.delete('/:id', requireApiKeyScope('write:instructors'), adminOnly, valida
  * GET /instructors/:id/cycles
  * Get cycles of an instructor
  */
-router.get('/:id/cycles', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id/cycles', requireApiKeyScope('read:instructors'), validateParams(idParamSchema), (req, res, next) => {
   instructorsController.getCycles(req, res, next);
 });
 
@@ -83,8 +83,9 @@ router.get('/:id/cycles', validateParams(idParamSchema), (req, res, next) => {
  * Get meetings of an instructor
  */
 router.get(
-  '/:id/meetings', 
-  validate({ params: idParamSchema, query: instructorMeetingsQuerySchema }), 
+  '/:id/meetings',
+  requireApiKeyScope('read:instructors'),
+  validate({ params: idParamSchema, query: instructorMeetingsQuerySchema }),
   (req, res, next) => {
     instructorsController.getMeetings(req, res, next);
   }

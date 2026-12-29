@@ -15,7 +15,7 @@ router.use(authenticate);
  * GET /students
  * List all students with pagination and filters
  */
-router.get('/', validateQuery(studentQuerySchema), (req, res, next) => {
+router.get('/', requireApiKeyScope('read:students'), validateQuery(studentQuerySchema), (req, res, next) => {
   studentsController.list(req, res, next);
 });
 
@@ -23,7 +23,7 @@ router.get('/', validateQuery(studentQuerySchema), (req, res, next) => {
  * GET /students/:id
  * Get single student by ID
  */
-router.get('/:id', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id', requireApiKeyScope('read:students'), validateParams(idParamSchema), (req, res, next) => {
   studentsController.getById(req, res, next);
 });
 
@@ -61,7 +61,7 @@ router.delete('/:id', requireApiKeyScope('write:students'), managerOrAdmin, vali
  * GET /students/:id/registrations
  * Get registrations of a student
  */
-router.get('/:id/registrations', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id/registrations', requireApiKeyScope('read:students'), validateParams(idParamSchema), (req, res, next) => {
   studentsController.getRegistrations(req, res, next);
 });
 

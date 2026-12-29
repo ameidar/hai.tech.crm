@@ -85,7 +85,7 @@ router.delete('/:id', requireApiKeyScope('write:meetings'), managerOrAdmin, vali
  * GET /meetings/:id/attendance
  * Get attendance of a meeting
  */
-router.get('/:id/attendance', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id/attendance', requireApiKeyScope('read:meetings'), validateParams(idParamSchema), (req, res, next) => {
   meetingsController.getAttendance(req, res, next);
 });
 

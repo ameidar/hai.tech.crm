@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { Prisma, TaskPriority, TaskStatus, UserRole } from '@prisma/client';
 import { prisma } from '../../../utils/prisma.js';
 import { authenticate } from '../middleware/auth.js';
-import { requireScopeOrRole } from '../middleware/scope-check.js';
+import { requireScopeOrRole, requireApiKeyScope } from '../middleware/scope-check.js';
 import { sendCreated, sendSuccess } from '../../../common/utils/response.js';
 import { notifySlackNewTask } from '../../../services/slack-task-notify.js';
 import { rebuildTaskReminders } from '../../../services/task-reminders.js';
@@ -68,7 +68,7 @@ function parseDate(value?: string | null) {
  * GET /tasks
  * List tasks with optional filters
  */
-router.get('/', async (req, res, next) => {
+router.get('/', requireApiKeyScope('read:tasks'), async (req, res, next) => {
   try {
     const query = taskQuerySchema.parse(req.query);
     const where: Prisma.TaskWhereInput = { deletedAt: null };
@@ -110,7 +110,7 @@ router.get('/', async (req, res, next) => {
  * GET /tasks/users
  * List assignable users
  */
-router.get('/users', async (_req, res, next) => {
+router.get('/users', requireApiKeyScope('read:tasks'), async (_req, res, next) => {
   try {
     const users = await prisma.user.findMany({
       where: { isActive: true },
@@ -127,7 +127,7 @@ router.get('/users', async (_req, res, next) => {
  * GET /tasks/:id
  * Get single task by ID
  */
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', requireApiKeyScope('read:tasks'), async (req, res, next) => {
   try {
     const task = await prisma.task.findUnique({
       where: { id: req.params.id },

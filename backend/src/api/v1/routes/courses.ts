@@ -15,7 +15,7 @@ router.use(authenticate);
  * GET /courses
  * List all courses with pagination and filters
  */
-router.get('/', validateQuery(courseQuerySchema), (req, res, next) => {
+router.get('/', requireApiKeyScope('read:courses'), validateQuery(courseQuerySchema), (req, res, next) => {
   coursesController.list(req, res, next);
 });
 
@@ -23,7 +23,7 @@ router.get('/', validateQuery(courseQuerySchema), (req, res, next) => {
  * GET /courses/:id
  * Get single course by ID
  */
-router.get('/:id', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id', requireApiKeyScope('read:courses'), validateParams(idParamSchema), (req, res, next) => {
   coursesController.getById(req, res, next);
 });
 
@@ -61,7 +61,7 @@ router.delete('/:id', requireApiKeyScope('write:courses'), adminOnly, validatePa
  * GET /courses/:id/cycles
  * Get cycles of a course
  */
-router.get('/:id/cycles', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id/cycles', requireApiKeyScope('read:courses'), validateParams(idParamSchema), (req, res, next) => {
   coursesController.getCycles(req, res, next);
 });
 

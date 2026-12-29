@@ -20,7 +20,7 @@ router.use(authenticate);
  * GET /attendance
  * List all attendance records with pagination and filters
  */
-router.get('/', validateQuery(attendanceQuerySchema), (req, res, next) => {
+router.get('/', requireApiKeyScope('read:attendance'), validateQuery(attendanceQuerySchema), (req, res, next) => {
   attendanceController.list(req, res, next);
 });
 
@@ -28,7 +28,7 @@ router.get('/', validateQuery(attendanceQuerySchema), (req, res, next) => {
  * GET /attendance/:id
  * Get single attendance record by ID
  */
-router.get('/:id', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id', requireApiKeyScope('read:attendance'), validateParams(idParamSchema), (req, res, next) => {
   attendanceController.getById(req, res, next);
 });
 

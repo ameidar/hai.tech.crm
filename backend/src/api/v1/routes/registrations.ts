@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { registrationsController } from '../controllers/registrations.controller.js';
 import { authenticate } from '../middleware/auth.js';
-import { requireScopeOrRole } from '../middleware/scope-check.js';
+import { requireScopeOrRole, requireApiKeyScope } from '../middleware/scope-check.js';
 
 // Same roles as the former canWriteRegistrations; API keys are decided by their own 'write:registrations' scope.
 const REGISTRATION_WRITE_ROLES = ['admin', 'manager', 'operations_manager'] as const;
@@ -25,7 +25,7 @@ router.use(authenticate);
  * GET /registrations
  * List all registrations with pagination and filters
  */
-router.get('/', validateQuery(registrationQuerySchema), (req, res, next) => {
+router.get('/', requireApiKeyScope('read:registrations'), validateQuery(registrationQuerySchema), (req, res, next) => {
   registrationsController.list(req, res, next);
 });
 
@@ -33,7 +33,7 @@ router.get('/', validateQuery(registrationQuerySchema), (req, res, next) => {
  * GET /registrations/:id
  * Get single registration by ID with full details
  */
-router.get('/:id', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id', requireApiKeyScope('read:registrations'), validateParams(idParamSchema), (req, res, next) => {
   registrationsController.getById(req, res, next);
 });
 
@@ -70,7 +70,7 @@ router.delete('/:id', canWriteRegistrations, validateParams(idParamSchema), (req
  * GET /registrations/:id/attendance
  * Get attendance of a registration
  */
-router.get('/:id/attendance', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id/attendance', requireApiKeyScope('read:registrations'), validateParams(idParamSchema), (req, res, next) => {
   registrationsController.getAttendance(req, res, next);
 });
 

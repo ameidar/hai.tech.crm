@@ -15,7 +15,7 @@ router.use(authenticate);
  * GET /branches
  * List all branches with pagination and filters
  */
-router.get('/', validateQuery(branchQuerySchema), (req, res, next) => {
+router.get('/', requireApiKeyScope('read:branches'), validateQuery(branchQuerySchema), (req, res, next) => {
   branchesController.list(req, res, next);
 });
 
@@ -23,7 +23,7 @@ router.get('/', validateQuery(branchQuerySchema), (req, res, next) => {
  * GET /branches/:id
  * Get single branch by ID
  */
-router.get('/:id', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id', requireApiKeyScope('read:branches'), validateParams(idParamSchema), (req, res, next) => {
   branchesController.getById(req, res, next);
 });
 
@@ -61,7 +61,7 @@ router.delete('/:id', requireApiKeyScope('write:branches'), adminOnly, validateP
  * GET /branches/:id/cycles
  * Get cycles in a branch
  */
-router.get('/:id/cycles', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id/cycles', requireApiKeyScope('read:branches'), validateParams(idParamSchema), (req, res, next) => {
   branchesController.getCycles(req, res, next);
 });
 

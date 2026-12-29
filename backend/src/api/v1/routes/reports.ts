@@ -9,7 +9,7 @@ import {
   exportCycleProgress,
 } from '../controllers/reports.controller.js';
 import { authenticate } from '../middleware/auth.js';
-import { requireScopeOrRole } from '../middleware/scope-check.js';
+import { requireScopeOrRole, requireApiKeyScope } from '../middleware/scope-check.js';
 import { validateQuery } from '../middleware/validate.js';
 import { salaryReportQuerySchema } from '../validators/ops.js';
 import { sendSuccess } from '../../../common/utils/response.js';
@@ -26,14 +26,14 @@ router.use(authenticate);
  * @access  Private (admin, manager)
  * @query   startDate, endDate, groupBy, branchId?, courseId?, instructorId?
  */
-router.get('/revenue', getRevenueReport);
+router.get('/revenue', requireApiKeyScope('read:reports'), getRevenueReport);
 
 /**
  * @route   GET /api/v1/reports/revenue/export
  * @desc    Export revenue report to CSV
  * @access  Private (admin, manager)
  */
-router.get('/revenue/export', exportRevenueReport);
+router.get('/revenue/export', requireApiKeyScope('read:reports'), exportRevenueReport);
 
 /**
  * @route   GET /api/v1/reports/instructor-payments
@@ -41,14 +41,14 @@ router.get('/revenue/export', exportRevenueReport);
  * @access  Private (admin, manager)
  * @query   startDate, endDate, instructorId?, status?
  */
-router.get('/instructor-payments', getInstructorPayments);
+router.get('/instructor-payments', requireApiKeyScope('read:reports'), getInstructorPayments);
 
 /**
  * @route   GET /api/v1/reports/instructor-payments/export
  * @desc    Export instructor payments to CSV
  * @access  Private (admin, manager)
  */
-router.get('/instructor-payments/export', exportInstructorPayments);
+router.get('/instructor-payments/export', requireApiKeyScope('read:reports'), exportInstructorPayments);
 
 /**
  * @route   GET /api/v1/reports/attendance
@@ -56,7 +56,7 @@ router.get('/instructor-payments/export', exportInstructorPayments);
  * @access  Private (admin, manager)
  * @query   startDate, endDate, cycleId?, branchId?, groupBy?
  */
-router.get('/attendance', getAttendanceSummary);
+router.get('/attendance', requireApiKeyScope('read:reports'), getAttendanceSummary);
 
 /**
  * @route   GET /api/v1/reports/cycle-progress
@@ -64,14 +64,14 @@ router.get('/attendance', getAttendanceSummary);
  * @access  Private (admin, manager)
  * @query   status?, branchId?, instructorId?
  */
-router.get('/cycle-progress', getCycleProgress);
+router.get('/cycle-progress', requireApiKeyScope('read:reports'), getCycleProgress);
 
 /**
  * @route   GET /api/v1/reports/cycle-progress/export
  * @desc    Export cycle progress to CSV
  * @access  Private (admin, manager)
  */
-router.get('/cycle-progress/export', exportCycleProgress);
+router.get('/cycle-progress/export', requireApiKeyScope('read:reports'), exportCycleProgress);
 
 /**
  * @route   GET /api/v1/reports/instructor-salaries?month=YYYY-MM

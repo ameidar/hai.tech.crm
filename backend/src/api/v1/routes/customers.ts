@@ -20,7 +20,7 @@ router.use(authenticate);
  * GET /customers
  * List all customers with pagination and filters
  */
-router.get('/', validateQuery(customerQuerySchema), (req, res, next) => {
+router.get('/', requireApiKeyScope('read:customers'), validateQuery(customerQuerySchema), (req, res, next) => {
   customersController.list(req, res, next);
 });
 
@@ -28,7 +28,7 @@ router.get('/', validateQuery(customerQuerySchema), (req, res, next) => {
  * GET /customers/:id
  * Get single customer by ID
  */
-router.get('/:id', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id', requireApiKeyScope('read:customers'), validateParams(idParamSchema), (req, res, next) => {
   customersController.getById(req, res, next);
 });
 
@@ -66,7 +66,7 @@ router.delete('/:id', requireApiKeyScope('write:customers'), managerOrAdmin, val
  * GET /customers/:id/students
  * Get students of a customer
  */
-router.get('/:id/students', validateParams(idParamSchema), (req, res, next) => {
+router.get('/:id/students', requireApiKeyScope('read:customers'), validateParams(idParamSchema), (req, res, next) => {
   customersController.getStudents(req, res, next);
 });
 

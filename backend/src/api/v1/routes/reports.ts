@@ -88,7 +88,8 @@ router.get(
   async (req, res, next) => {
     try {
       const month = (req.query.month as string | undefined) || getPreviousMonth();
-      sendSuccess(res, await buildInstructorMonthlyReport(month));
+      const toDate = req.query.to as string | undefined;
+      sendSuccess(res, await buildInstructorMonthlyReport(month, toDate ? { toDate } : undefined));
     } catch (error) {
       next(error);
     }

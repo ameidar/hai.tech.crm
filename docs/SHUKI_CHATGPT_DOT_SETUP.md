@@ -16,9 +16,9 @@
 
 ---
 
-## Granted Scopes (26 total)
+## Granted Scopes (27 total)
 
-### Read Scopes (16)
+### Read Scopes (17)
 
 | Scope | Entity | Description |
 |-------|--------|-------------|
@@ -38,6 +38,7 @@
 | `read:reports` | דוחות | Revenue, instructor payments, attendance, cycle progress |
 | `read:payments` | תשלומים | Payment records |
 | `read:instructor_additions` | תוספות מדריכים | Fixed monthly additions |
+| `read:salary_reports` | דוחות שכר | Monthly salary report (explicit-only) |
 
 ### Write Scopes (10)
 
@@ -59,7 +60,7 @@
 | Scope | Reason |
 |-------|--------|
 | `read:bot_config` / `write:bot_config` | WhatsApp bot — explicit-only, internal |
-| `read:salary_reports` | Salary data — explicit-only, sensitive |
+| ~~`read:salary_reports`~~ | ~~Salary data~~ — **Now granted (2026-12-30)** |
 | `write:instructors` | Instructor creation/deletion — admin only |
 | `write:courses` | Course structure — admin only |
 | `write:branches` | Branch management — admin only |
@@ -232,6 +233,18 @@
 | GET | `/reports/attendance` | `read:reports` | Attendance report |
 | GET | `/reports/cycle-progress` | `read:reports` | Cycle progress |
 | GET | `/reports/cycle-progress/export` | `read:reports` | Progress export |
+| GET | `/reports/instructor-salaries` | `read:salary_reports` | Monthly salary report |
+
+#### Salary Report Parameters
+
+`GET /reports/instructor-salaries?month=YYYY-MM&to=YYYY-MM-DD`
+
+| Param | Required | Description |
+|-------|----------|-------------|
+| `month` | No | Month to report (default: previous month). Format: `YYYY-MM` |
+| `to` | No | End date override (inclusive). When provided, the report covers from the 1st of `month` through `to`. Format: `YYYY-MM-DD`. Example: `?month=2026-12&to=2026-12-29` returns Dec 1–29 only. |
+
+Returns per instructor: meetings (date, cycle, hours, payment, activity type), travel, meeting expenses, cycle expenses (approved/pending), fixed monthly additions, activity-type breakdown, grand total. Also: operations staff hours, fixed management salaries, unresolved meetings, and system-wide totals.
 
 ---
 

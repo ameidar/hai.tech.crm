@@ -172,54 +172,78 @@ export class CyclesService {
 
     // Generate meetings
     const meetings = [];
-    const targetDay = dayNameToNumber(cycle.dayOfWeek);
-    
-    // Find the last meeting date or use start date
-    let currentDate: Date;
-    if (cycle.meetings.length > 0) {
-      const lastMeeting = cycle.meetings.sort((a, b) => 
-        b.scheduledDate.getTime() - a.scheduledDate.getTime()
-      )[0];
-      currentDate = new Date(lastMeeting.scheduledDate);
-      currentDate.setDate(currentDate.getDate() + 7); // Start from next week
-    } else {
-      currentDate = new Date(cycle.startDate);
-      // Find first occurrence of target day
-      while (currentDate.getDay() !== targetDay) {
-        currentDate.setDate(currentDate.getDate() + 1);
-      }
-    }
+    const meetingStatus = cycle.status === 'tentative' ? ('tentative' as const) : ('scheduled' as const);
+    const specificDates: string[] | undefined = Array.isArray(cycle.specificDates) ? cycle.specificDates as string[] : undefined;
 
-    // Fetch holidays
-    const startYear = currentDate.getFullYear();
-    const holidaysThisYear = await fetchHolidays(startYear);
-    const holidaysNextYear = await fetchHolidays(startYear + 1);
-    const allHolidays = new Set([...holidaysThisYear, ...holidaysNextYear]);
+    if (specificDates && specificDates.length > 0) {
+      const existingDateSet = new Set(cycle.meetings.map(m => m.scheduledDate.toISOString().split('T')[0]));
+      const remaining = specificDates
+        .filter(d => !existingDateSet.has(d))
+        .sort()
+        .slice(0, meetingsToGenerate);
 
-    // Generate meetings, skipping holidays
-    let attempts = 0;
-    const maxAttempts = meetingsToGenerate * 3;
-
-    while (meetings.length < meetingsToGenerate && attempts < maxAttempts) {
-      attempts++;
-      const dateStr = currentDate.toISOString().split('T')[0];
-
-      if (!allHolidays.has(dateStr)) {
+      for (const dateStr of remaining) {
         meetings.push({
           cycleId: cycle.id,
           instructorId: cycle.instructorId,
-          scheduledDate: new Date(currentDate),
+          scheduledDate: new Date(dateStr + 'T00:00:00Z'),
           startTime: cycle.startTime,
           endTime: cycle.endTime,
-          // Tentative cycle → tentative meetings (forecast-only, no side effects).
-          status: cycle.status === 'tentative' ? ('tentative' as const) : ('scheduled' as const),
+          status: meetingStatus,
           activityType: cycle.activityType,
           revenue: expectedRevenue,
           profit: expectedRevenue,
         });
       }
+    } else {
+      const targetDay = dayNameToNumber(cycle.dayOfWeek);
 
-      currentDate.setDate(currentDate.getDate() + 7);
+      // Find the last meeting date or use start date
+      let currentDate: Date;
+      if (cycle.meetings.length > 0) {
+        const lastMeeting = cycle.meetings.sort((a, b) =>
+          b.scheduledDate.getTime() - a.scheduledDate.getTime()
+        )[0];
+        currentDate = new Date(lastMeeting.scheduledDate);
+        currentDate.setDate(currentDate.getDate() + 7); // Start from next week
+      } else {
+        currentDate = new Date(cycle.startDate);
+        // Find first occurrence of target day
+        while (currentDate.getDay() !== targetDay) {
+          currentDate.setDate(currentDate.getDate() + 1);
+        }
+      }
+
+      // Fetch holidays
+      const startYear = currentDate.getFullYear();
+      const holidaysThisYear = await fetchHolidays(startYear);
+      const holidaysNextYear = await fetchHolidays(startYear + 1);
+      const allHolidays = new Set([...holidaysThisYear, ...holidaysNextYear]);
+
+      // Generate meetings, skipping holidays
+      let attempts = 0;
+      const maxAttempts = meetingsToGenerate * 3;
+
+      while (meetings.length < meetingsToGenerate && attempts < maxAttempts) {
+        attempts++;
+        const dateStr = currentDate.toISOString().split('T')[0];
+
+        if (!allHolidays.has(dateStr)) {
+          meetings.push({
+            cycleId: cycle.id,
+            instructorId: cycle.instructorId,
+            scheduledDate: new Date(currentDate),
+            startTime: cycle.startTime,
+            endTime: cycle.endTime,
+            status: meetingStatus,
+            activityType: cycle.activityType,
+            revenue: expectedRevenue,
+            profit: expectedRevenue,
+          });
+        }
+
+        currentDate.setDate(currentDate.getDate() + 7);
+      }
     }
 
     if (meetings.length > 0) {

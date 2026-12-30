@@ -146,6 +146,7 @@ const cycleBaseSchema = z.object({
   startDate: z.string(),
   endDate: z.string().optional(), // Will be calculated automatically if not provided
   dayOfWeek: z.enum(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']),
+  specificDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   // Optional only for tentative cycles (activity not yet confirmed) — see requireTimesUnlessTentative.
   startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Time must be in HH:MM format').optional(),
   endTime: z.string().regex(/^\d{2}:\d{2}$/, 'Time must be in HH:MM format').optional(),

@@ -64,7 +64,7 @@ const AUTO_REGENERATED_MEETING_STATUSES = [
 
 // Cycle fields that define the generated schedule. Changing any of them on a tentative
 // cycle rebuilds its (side-effect-free) tentative meetings automatically.
-const SCHEDULE_FIELDS = ['startDate', 'dayOfWeek', 'startTime', 'endTime', 'totalMeetings', 'instructorId'] as const;
+const SCHEDULE_FIELDS = ['startDate', 'dayOfWeek', 'specificDates', 'startTime', 'endTime', 'totalMeetings', 'instructorId'] as const;
 
 function addDays(date: Date, days: number) {
   const next = new Date(date);
@@ -98,49 +98,27 @@ export async function generateMeetingsForCycle(cycleId: string, fromDate?: Date,
   const meetingStatus = cycle.status === 'tentative' ? ('tentative' as const) : ('scheduled' as const);
 
   const meetings = [];
-  const targetDay = dayNameToNumber(cycle.dayOfWeek);
-  let currentDate: Date;
-  if (fromDate) {
-    currentDate = new Date(fromDate);
-  } else if (cycle.meetings.length > 0) {
-    const lastMeeting = cycle.meetings.reduce((latest, meeting) =>
-      meeting.scheduledDate.getTime() > latest.scheduledDate.getTime() ? meeting : latest
-    );
-    currentDate = addDays(lastMeeting.scheduledDate, 7);
-  } else {
-    currentDate = new Date(cycle.startDate);
-  }
-  
-  // How many meetings to generate. Existing callers that do not pass targetCount
-  // should fill only the missing meetings, not create another full cycle.
+
+  // When specificDates are stored on the cycle, generate meetings for those exact
+  // dates instead of using the weekly +7 recurrence. This is the structural fix for
+  // cycles whose approved schedule doesn't follow a strict weekly pattern.
+  const specificDates: string[] | undefined = Array.isArray(cycle.specificDates) ? cycle.specificDates as string[] : undefined;
+
   const meetingsToGenerate = targetCount ?? Math.max(0, cycle.totalMeetings - cycle.meetings.length);
   if (meetingsToGenerate <= 0) return;
 
-  // Fetch holidays for relevant years
-  const startYear = currentDate.getFullYear();
-  const holidaysThisYear = await fetchHolidays(startYear);
-  const holidaysNextYear = await fetchHolidays(startYear + 1);
-  const allHolidays = new Set([...holidaysThisYear, ...holidaysNextYear]);
-  
-  // Find first occurrence of the target day on or after fromDate
-  while (currentDate.getDay() !== targetDay) {
-    currentDate.setDate(currentDate.getDate() + 1);
-  }
+  if (specificDates && specificDates.length > 0) {
+    const existingDateSet = new Set(cycle.meetings.map(m => m.scheduledDate.toISOString().split('T')[0]));
+    const remaining = specificDates
+      .filter(d => !existingDateSet.has(d))
+      .sort()
+      .slice(0, meetingsToGenerate);
 
-  // Generate meetings, skipping holidays
-  let attempts = 0;
-  const maxAttempts = meetingsToGenerate * 3; // Safety limit
-  
-  while (meetings.length < meetingsToGenerate && attempts < maxAttempts) {
-    attempts++;
-    const dateStr = currentDate.toISOString().split('T')[0];
-    
-    // Check if this date is a holiday
-    if (!allHolidays.has(dateStr)) {
+    for (const dateStr of remaining) {
       meetings.push({
         cycleId: cycle.id,
         instructorId: cycle.instructorId,
-        scheduledDate: new Date(currentDate),
+        scheduledDate: new Date(dateStr + 'T00:00:00Z'),
         startTime: cycle.startTime,
         endTime: cycle.endTime,
         status: meetingStatus,
@@ -150,9 +128,58 @@ export async function generateMeetingsForCycle(cycleId: string, fromDate?: Date,
         profit: expectedRevenue,
       });
     }
-    
-    // Move to next week
-    currentDate.setDate(currentDate.getDate() + 7);
+  } else {
+    // Weekly +7 recurrence (original path)
+    const targetDay = dayNameToNumber(cycle.dayOfWeek);
+    let currentDate: Date;
+    if (fromDate) {
+      currentDate = new Date(fromDate);
+    } else if (cycle.meetings.length > 0) {
+      const lastMeeting = cycle.meetings.reduce((latest, meeting) =>
+        meeting.scheduledDate.getTime() > latest.scheduledDate.getTime() ? meeting : latest
+      );
+      currentDate = addDays(lastMeeting.scheduledDate, 7);
+    } else {
+      currentDate = new Date(cycle.startDate);
+    }
+
+    // Fetch holidays for relevant years
+    const startYear = currentDate.getFullYear();
+    const holidaysThisYear = await fetchHolidays(startYear);
+    const holidaysNextYear = await fetchHolidays(startYear + 1);
+    const allHolidays = new Set([...holidaysThisYear, ...holidaysNextYear]);
+
+    // Find first occurrence of the target day on or after fromDate
+    while (currentDate.getDay() !== targetDay) {
+      currentDate.setDate(currentDate.getDate() + 1);
+    }
+
+    // Generate meetings, skipping holidays
+    let attempts = 0;
+    const maxAttempts = meetingsToGenerate * 3; // Safety limit
+
+    while (meetings.length < meetingsToGenerate && attempts < maxAttempts) {
+      attempts++;
+      const dateStr = currentDate.toISOString().split('T')[0];
+
+      if (!allHolidays.has(dateStr)) {
+        meetings.push({
+          cycleId: cycle.id,
+          instructorId: cycle.instructorId,
+          scheduledDate: new Date(currentDate),
+          startTime: cycle.startTime,
+          endTime: cycle.endTime,
+          status: meetingStatus,
+          recallBotEnabled: cycle.recallBotEnabled,
+          activityType: cycle.activityType,
+          revenue: expectedRevenue,
+          profit: expectedRevenue,
+        });
+      }
+
+      // Move to next week
+      currentDate.setDate(currentDate.getDate() + 7);
+    }
   }
 
   if (meetings.length > 0) {
@@ -294,6 +321,9 @@ export async function createCycle(body: unknown, req?: Request) {
     let endDate: Date;
     if (data.endDate) {
       endDate = new Date(data.endDate);
+    } else if (data.specificDates?.length) {
+      const sorted = [...data.specificDates].sort();
+      endDate = new Date(sorted[sorted.length - 1]);
     } else {
       // Calculate end date automatically, skipping holidays
       const targetDay = dayNameToNumber(data.dayOfWeek);
@@ -320,6 +350,7 @@ export async function createCycle(body: unknown, req?: Request) {
       startDate: new Date(data.startDate),
       endDate,
       dayOfWeek: data.dayOfWeek,
+      specificDates: data.specificDates?.length ? data.specificDates : undefined,
       startTime,
       endTime,
       durationMinutes: data.durationMinutes,

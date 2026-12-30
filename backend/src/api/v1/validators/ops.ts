@@ -60,6 +60,10 @@ export const salaryReportQuerySchema = z.object({
     .string()
     .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'month must be YYYY-MM')
     .optional(),
+  to: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'to must be YYYY-MM-DD')
+    .optional(),
 });
 
 const meetingStatusEnum = z.enum(['scheduled', 'completed', 'cancelled', 'postponed']);

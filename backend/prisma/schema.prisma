@@ -1005,6 +1005,7 @@ model Cycle {
   startDate                DateTime     @map("start_date") @db.Date
   endDate                  DateTime     @map("end_date") @db.Date
   dayOfWeek                DayOfWeek    @map("day_of_week")
+  specificDates            Json?        @map("specific_dates")
   startTime                DateTime     @map("start_time") @db.Time
   endTime                  DateTime     @map("end_time") @db.Time
   durationMinutes          Int          @map("duration_minutes")

@@ -286,10 +286,17 @@ export const isManualPaymentOverride = (stored: number, expected: number): boole
  */
 export async function buildInstructorMonthlyReport(
   month: string,
+  options?: { toDate?: string },
 ): Promise<InstructorMonthlyReport> {
   const [year, m] = month.split('-').map(Number);
   const from = new Date(Date.UTC(year, m - 1, 1));
-  const to   = new Date(Date.UTC(year, m,     1)); // exclusive
+  let to: Date;
+  if (options?.toDate) {
+    const [ty, tm, td] = options.toDate.split('-').map(Number);
+    to = new Date(Date.UTC(ty, tm - 1, td + 1)); // exclusive: day after toDate
+  } else {
+    to = new Date(Date.UTC(year, m, 1)); // exclusive: first of next month
+  }
 
   // 1. Fetch completed meetings for the month
   const meetings = await prisma.meeting.findMany({

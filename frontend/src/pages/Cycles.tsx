@@ -1001,6 +1001,10 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
     status: 'active' as 'active' | 'tentative',
   });
 
+  const [useSpecificDates, setUseSpecificDates] = useState(false);
+  const [specificDates, setSpecificDates] = useState<string[]>([]);
+  const [newDateInput, setNewDateInput] = useState('');
+
   const { data: instOrdersData } = useInstitutionalOrders({ limit: 500 });
   const institutionalOrders: any[] = (instOrdersData as any)?.data || [];
   const isInstitutionalType = formData.type === 'institutional_per_child' || formData.type === 'institutional_fixed';
@@ -1016,6 +1020,11 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
 
     if (isInstitutionalType && !formData.institutionalOrderId) {
       alert('חובה לשייך הזמנה מוסדית למחזור מסוג מוסדי');
+      return;
+    }
+
+    if (useSpecificDates && specificDates.length === 0) {
+      alert('יש להוסיף לפחות תאריך אחד');
       return;
     }
 
@@ -1079,6 +1088,14 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
     // Remove endDate if empty - it will be calculated automatically
     if (!submitData.endDate) {
       delete submitData.endDate;
+    }
+    if (useSpecificDates && specificDates.length > 0) {
+      const sorted = [...specificDates].sort();
+      submitData.specificDates = sorted;
+      submitData.totalMeetings = sorted.length;
+      submitData.startDate = sorted[0];
+      const dayNames: DayOfWeek[] = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+      submitData.dayOfWeek = dayNames[new Date(sorted[0] + 'T00:00:00').getDay()];
     }
     onSubmit(submitData);
   };
@@ -1269,23 +1286,106 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
 
       <div className="border-t pt-4">
         <h4 className="font-medium text-gray-700 mb-4">לוח זמנים</h4>
-        <div className="grid grid-cols-4 gap-4">
-          <div>
-            <label className="form-label">יום בשבוע *</label>
-            <select
-              value={formData.dayOfWeek}
-              onChange={(e) => setFormData({ ...formData, dayOfWeek: e.target.value as DayOfWeek })}
-              className="form-input"
-            >
-              <option value="sunday">ראשון</option>
-              <option value="monday">שני</option>
-              <option value="tuesday">שלישי</option>
-              <option value="wednesday">רביעי</option>
-              <option value="thursday">חמישי</option>
-              <option value="friday">שישי</option>
-            </select>
-          </div>
 
+        <div className="mb-4">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={useSpecificDates}
+              onChange={(e) => setUseSpecificDates(e.target.checked)}
+              className="h-4 w-4 rounded border-gray-300 text-blue-600"
+            />
+            <span className="text-sm text-gray-700">תאריכים ספציפיים (לא שבועי קבוע)</span>
+          </label>
+          {useSpecificDates && (
+            <p className="text-xs text-gray-500 mt-1">הזן את התאריכים המדויקים של המפגשים. מספר המפגשים יחושב אוטומטית.</p>
+          )}
+        </div>
+
+        {useSpecificDates ? (
+          <div className="space-y-3">
+            <div className="flex gap-2 items-end">
+              <div className="flex-1">
+                <label className="form-label">הוסף תאריך</label>
+                <input
+                  type="date"
+                  value={newDateInput}
+                  onChange={(e) => setNewDateInput(e.target.value)}
+                  className="form-input"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (newDateInput && !specificDates.includes(newDateInput)) {
+                    setSpecificDates(prev => [...prev, newDateInput].sort());
+                    setNewDateInput('');
+                  }
+                }}
+                disabled={!newDateInput || specificDates.includes(newDateInput)}
+                className="px-3 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                הוסף
+              </button>
+            </div>
+
+            {specificDates.length > 0 && (
+              <div>
+                <p className="text-sm text-gray-600 mb-2">{specificDates.length} מפגשים:</p>
+                <div className="flex flex-wrap gap-2">
+                  {specificDates.map(date => (
+                    <span key={date} className="inline-flex items-center gap-1 px-2 py-1 bg-blue-50 text-blue-700 text-sm rounded-full border border-blue-200">
+                      {new Date(date + 'T00:00:00').toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' })}
+                      <button
+                        type="button"
+                        onClick={() => setSpecificDates(prev => prev.filter(d => d !== date))}
+                        className="text-blue-400 hover:text-red-500 mr-1"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {specificDates.length === 0 && (
+              <p className="text-sm text-amber-600">יש להוסיף לפחות תאריך אחד</p>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="form-label">יום בשבוע *</label>
+              <select
+                value={formData.dayOfWeek}
+                onChange={(e) => setFormData({ ...formData, dayOfWeek: e.target.value as DayOfWeek })}
+                className="form-input"
+              >
+                <option value="sunday">ראשון</option>
+                <option value="monday">שני</option>
+                <option value="tuesday">שלישי</option>
+                <option value="wednesday">רביעי</option>
+                <option value="thursday">חמישי</option>
+                <option value="friday">שישי</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="form-label">סה"כ מפגשים *</label>
+              <input
+                type="number"
+                value={formData.totalMeetings}
+                onChange={(e) => setFormData({ ...formData, totalMeetings: Number(e.target.value) })}
+                className="form-input"
+                min="1"
+                required
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-4 mt-4">
           <div>
             <label className="form-label">שעת התחלה {isTentative ? '(אופציונלי)' : '*'}</label>
             <input
@@ -1305,18 +1405,6 @@ function CycleForm({ courses, branches, instructors, onSubmit, onCancel, isLoadi
               onChange={(e) => setFormData({ ...formData, endTime: e.target.value })}
               className="form-input"
               required={!isTentative}
-            />
-          </div>
-
-          <div>
-            <label className="form-label">סה"כ מפגשים *</label>
-            <input
-              type="number"
-              value={formData.totalMeetings}
-              onChange={(e) => setFormData({ ...formData, totalMeetings: Number(e.target.value) })}
-              className="form-input"
-              min="1"
-              required
             />
           </div>
         </div>

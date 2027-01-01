@@ -221,7 +221,7 @@ export async function runReconciliation() {
       suggestions.push({
         transactionId: tx.id,
         billingPeriodId: bp.id,
-        orderName: bp.institutionalOrder.orderName,
+        orderName: bp.institutionalOrder.orderName ?? '',
         confidence: 'auto',
       });
       matched++;
@@ -246,7 +246,7 @@ export async function runReconciliation() {
       suggestions.push({
         transactionId: tx.id,
         billingPeriodId: payment.billingPeriod.id,
-        orderName: payment.billingPeriod.institutionalOrder.orderName,
+        orderName: payment.billingPeriod.institutionalOrder.orderName ?? '',
         confidence: 'auto',
       });
       matched++;

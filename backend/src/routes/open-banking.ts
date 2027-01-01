@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate, managerOrAdmin } from '../middleware/auth.js';
-import { AppError } from '../middleware/errorHandler.js';
+
 import {
   listAccounts,
   listTransactions,

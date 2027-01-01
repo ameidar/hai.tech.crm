@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import api from '../api/client';
 import type {
   Customer,
@@ -2404,6 +2404,122 @@ export const usePaymentsToday = () => {
       return res.data as { date: string; total: number; count: number; payments: any[] };
     },
     refetchInterval: 60000, // refresh every minute
+  });
+};
+
+// ==================== Open Banking ====================
+
+export interface BankAccount {
+  id: string;
+  externalId: string;
+  brand: string;
+  currency: string;
+  iban: string | null;
+  accountName: string | null;
+  closingBooked: number | null;
+  interimAvailable: number | null;
+  forwardAvailable: number | null;
+  creditLimit: number | null;
+  balanceDate: string | null;
+  lastSyncAt: string | null;
+  consentStatus: string | null;
+}
+
+export interface BankTransaction {
+  id: string;
+  externalId: string;
+  amount: number;
+  type: 'credit' | 'debt';
+  currency: string;
+  bookingStatus: string;
+  status: number;
+  classification: number | null;
+  valueDate: string;
+  bookingDate: string | null;
+  description: string | null;
+  counterpartyName: string | null;
+  counterpartyIban: string | null;
+  documentId: string | null;
+  billingPeriodId: string | null;
+  matchConfidence: string | null;
+  bankAccount: { brand: string; iban: string | null };
+  billingPeriod: {
+    id: string;
+    morningDocNumber: number | null;
+    totalAmount: number;
+    monthStart: string;
+    institutionalOrder: { orderName: string };
+  } | null;
+}
+
+export interface OpenBankingSummary {
+  accounts: Array<{ id: string; brand: string; closingBooked: number | null; lastSyncAt: string | null }>;
+  txCount: number;
+  unmatchedCredit: number;
+  matchedCredit: number;
+}
+
+export interface ReconciliationResult {
+  scanned: number;
+  matched: number;
+  suggestions: Array<{
+    transactionId: string;
+    billingPeriodId: string;
+    orderName: string;
+    confidence: string;
+  }>;
+}
+
+export const useOpenBankingSummary = () =>
+  useQuery({
+    queryKey: ['open-banking', 'summary'],
+    queryFn: async () => (await api.get('/open-banking/summary')).data as OpenBankingSummary,
+    refetchInterval: 300_000,
+  });
+
+export const useOpenBankingAccounts = () =>
+  useQuery({
+    queryKey: ['open-banking', 'accounts'],
+    queryFn: async () => (await api.get('/open-banking/accounts')).data as BankAccount[],
+  });
+
+export const useOpenBankingTransactions = (filters: Record<string, string | undefined>) =>
+  useQuery({
+    queryKey: ['open-banking', 'transactions', filters],
+    queryFn: async () => {
+      const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v != null));
+      const res = await api.get('/open-banking/transactions', { params });
+      return res.data as { rows: BankTransaction[]; total: number; page: number; pageSize: number; pages: number };
+    },
+    placeholderData: keepPreviousData,
+  });
+
+export const useOpenBankingReconciliation = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['open-banking', 'reconciliation'],
+    queryFn: async () => (await api.get('/open-banking/reconciliation')).data as ReconciliationResult,
+    enabled,
+  });
+
+export const useApplyOpenBankingSuggestions = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (suggestions: Array<{ transactionId: string; billingPeriodId: string }>) =>
+      api.post('/open-banking/apply-suggestions', { suggestions }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['open-banking'] });
+    },
+  });
+};
+
+export const useManualMatch = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { transactionId: string; billingPeriodId: string }) =>
+      api.post('/open-banking/match', data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['open-banking'] });
+    },
   });
 };
 

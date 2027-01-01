@@ -23,6 +23,7 @@ import { institutionalOrdersRouter } from './routes/institutional-orders.js';
 import { payingBodiesRouter } from './routes/paying-bodies.js';
 import { botConfigRouter } from './routes/bot-config.js';
 import { tasksRouter } from './routes/tasks.js';
+import { openBankingRouter } from './routes/open-banking.js';
 
 /**
  * API v1 Router
@@ -85,6 +86,7 @@ router.use('/institutional-orders', institutionalOrdersRouter);
 router.use('/paying-bodies', payingBodiesRouter);
 router.use('/bot-config', botConfigRouter);
 router.use('/tasks', tasksRouter);
+router.use('/open-banking', openBankingRouter);
 
 // =============================================================================
 // Error Handler (must be last)

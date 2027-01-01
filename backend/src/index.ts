@@ -82,6 +82,7 @@ import analyticsRouter from './routes/analytics.js';
 import linkedinRouter from './routes/linkedin.js';
 import socialRouter from './routes/social.js';
 import { googleAdsRouter } from './routes/google-ads.js';
+import { openBankingRouter } from './routes/open-banking.js';
 import { devReadOnly } from './middleware/devReadOnly.js';
 import { viewerReadOnly } from './middleware/viewerReadOnly.js';
 
@@ -270,6 +271,7 @@ app.use('/api/analytics', analyticsRouter);       // Google Analytics Data API
 app.use('/api/linkedin', linkedinRouter);         // LinkedIn integration
 app.use('/api/social', socialRouter);             // Social media AI generator + publisher
 app.use('/api/google-ads', googleAdsRouter);      // Google Ads campaigns
+app.use('/api/open-banking', openBankingRouter);  // Open Banking cash flow (admin/manager read, agent sync)
 
 // Error handling for API routes
 app.use('/api', errorHandler);

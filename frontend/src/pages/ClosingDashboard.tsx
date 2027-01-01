@@ -37,6 +37,7 @@ interface DashboardSummary {
   totalGross: number;
   totalPaid: number;
   totalOutstanding: number;
+  totalOverpayment: number;
   unmatchedCredits: number;
   closedCount: number;
   pendingCount: number;
@@ -158,10 +159,13 @@ export default function ClosingDashboard() {
 
       {/* Summary cards */}
       {summary && (
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
           <SummaryCard label="סה״כ ברוטו" value={ILS(summary.totalGross)} />
           <SummaryCard label="שולם" value={ILS(summary.totalPaid)} color="text-green-700" />
           <SummaryCard label="יתרה פתוחה" value={ILS(summary.totalOutstanding)} color={summary.totalOutstanding > 0 ? 'text-red-700' : 'text-green-700'} />
+          {summary.totalOverpayment > 0 && (
+            <SummaryCard label="עודף תשלום" value={ILS(summary.totalOverpayment)} color="text-amber-600" />
+          )}
           <SummaryCard label="סגורים" value={String(summary.closedCount)} color="text-green-700" />
           <SummaryCard label="ממתינים" value={String(summary.pendingCount)} color="text-amber-600" />
           <SummaryCard label="חריגים" value={String(summary.anomalyCount)} color="text-red-700" />

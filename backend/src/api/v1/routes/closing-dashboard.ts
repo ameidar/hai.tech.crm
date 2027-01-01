@@ -12,6 +12,7 @@ const READ_ROLES = ['admin', 'manager'] as const;
 router.get(
   '/',
   requireScopeOrRole('read:institutional_orders', READ_ROLES),
+  requireScopeOrRole('read:open_banking', READ_ROLES),
   async (req, res, next) => {
     try {
       const filters = {
@@ -29,6 +30,7 @@ router.get(
 router.get(
   '/:billingPeriodId',
   requireScopeOrRole('read:institutional_orders', READ_ROLES),
+  requireScopeOrRole('read:open_banking', READ_ROLES),
   async (req, res, next) => {
     try {
       sendSuccess(res, await computeClosingStatus(req.params.billingPeriodId));

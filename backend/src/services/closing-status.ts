@@ -57,6 +57,7 @@ export interface DashboardSummary {
   totalGross: number;
   totalPaid: number;
   totalOutstanding: number;
+  totalOverpayment: number;
   unmatchedCredits: number;
   closedCount: number;
   pendingCount: number;
@@ -109,7 +110,7 @@ export async function computeClosingStatus(billingPeriodId: string): Promise<Clo
 
   const bankTxs = await prisma.bankTransaction.findMany({
     where: { billingPeriodId },
-    select: { id: true, amount: true, counterpartyName: true, valueDate: true, bookingStatus: true },
+    select: { id: true, amount: true, counterpartyName: true, valueDate: true, bookingStatus: true, type: true },
   });
 
   const netAmount = round2(Number(period.totalAmount ?? 0));
@@ -147,9 +148,20 @@ export async function computeClosingStatus(billingPeriodId: string): Promise<Clo
     });
   }
 
-  // Station 2: Billing amount verified — lines exist, sum is consistent, and period is issued
+  // Station 2: Billing amount verified — lines consistent, issued, cross-checked vs activity
   const lineTotal = round2(period.lines.reduce((s, l) => s + Number(l.total), 0));
   const amountMatches = Math.abs(lineTotal - netAmount) < 0.02;
+  const order = period.institutionalOrder;
+  const pricePerMeeting = order ? Number(order.pricePerMeeting ?? 0) : 0;
+  const expectedFromActivity = order?.billingMode === 'per_meeting' && pricePerMeeting > 0
+    ? round2(completedMeetings.length * pricePerMeeting)
+    : null;
+  const activityGap = expectedFromActivity !== null && netAmount > 0
+    ? Math.abs(expectedFromActivity - netAmount)
+    : 0;
+  const severeActivityMismatch = expectedFromActivity !== null && netAmount > 0
+    && (completedMeetings.length === 0 || activityGap > netAmount);
+
   if (period.lines.length === 0) {
     stations.push({
       key: 'billing',
@@ -179,12 +191,25 @@ export async function computeClosingStatus(billingPeriodId: string): Promise<Clo
       explanation: 'תקופת החיוב בוטלה',
     });
   } else if (netAmount > 0) {
-    stations.push({
-      key: 'billing',
-      label: 'סכום החיוב אומת',
-      status: 'ok',
-      evidence: `₪${netAmount.toLocaleString()} נטו (₪${grossAmount.toLocaleString()} כולל מע״מ), ${period.lines.length} שורות — הונפק`,
-    });
+    const baseEvidence = `₪${netAmount.toLocaleString()} נטו (₪${grossAmount.toLocaleString()} כולל מע״מ), ${period.lines.length} שורות — הונפק`;
+    if (severeActivityMismatch) {
+      stations.push({
+        key: 'billing',
+        label: 'סכום החיוב אומת',
+        status: 'pending',
+        explanation: `${baseEvidence} — פער חמור מול פעילות: ${completedMeetings.length} מפגשים × ₪${pricePerMeeting} = ₪${expectedFromActivity}`,
+      });
+    } else {
+      const activityNote = expectedFromActivity !== null && activityGap > 1
+        ? ` (פעילות: ${completedMeetings.length}×₪${pricePerMeeting}=₪${expectedFromActivity})`
+        : '';
+      stations.push({
+        key: 'billing',
+        label: 'סכום החיוב אומת',
+        status: 'ok',
+        evidence: baseEvidence + activityNote,
+      });
+    }
   } else {
     stations.push({
       key: 'billing',
@@ -217,8 +242,8 @@ export async function computeClosingStatus(billingPeriodId: string): Promise<Clo
   const payments = period.payments ?? [];
   const paymentSum = round2(payments.reduce((s, p) => s + Number(p.amount), 0));
   const hasBankTxs = bankTxs.length > 0;
-  const bankBooked = bankTxs.filter((t) => t.bookingStatus === 'booked');
-  const bankBookedTotal = round2(bankBooked.reduce((s, t) => s + Number(t.amount), 0));
+  const bankBookedCredits = bankTxs.filter((t) => t.bookingStatus === 'booked' && t.type === 'credit');
+  const bankBookedCreditTotal = round2(bankBookedCredits.reduce((s, t) => s + Number(t.amount), 0));
 
   if (payments.length === 0 && !hasBankTxs) {
     stations.push({
@@ -242,19 +267,19 @@ export async function computeClosingStatus(billingPeriodId: string): Promise<Clo
       explanation: `תשלום עודף: ₪${paidAmount.toLocaleString()} מתוך ₪${grossAmount.toLocaleString()}`,
     });
   } else if (Math.abs(paidAmount - grossAmount) < 1 && payments.length > 0) {
-    if (hasBankTxs && Math.abs(bankBookedTotal - paidAmount) < 1) {
+    if (bankBookedCredits.length > 0 && Math.abs(bankBookedCreditTotal - paidAmount) < 1) {
       stations.push({
         key: 'payment',
         label: 'תשלום אומת והותאם',
         status: 'ok',
-        evidence: `₪${paidAmount.toLocaleString()} שולמו, ${bankBooked.length} תנועות בנק מאומתות`,
+        evidence: `₪${paidAmount.toLocaleString()} שולמו, ${bankBookedCredits.length} תנועות בנק (credit/booked) מאומתות`,
       });
-    } else if (hasBankTxs) {
+    } else if (bankBookedCredits.length > 0) {
       stations.push({
         key: 'payment',
         label: 'תשלום אומת והותאם',
         status: 'pending',
-        explanation: `₪${paidAmount.toLocaleString()} שולמו אך תנועות בנק (₪${bankBookedTotal.toLocaleString()}) לא תואמות — מועמד לבדיקה`,
+        explanation: `₪${paidAmount.toLocaleString()} שולמו אך תנועות בנק credit (₪${bankBookedCreditTotal.toLocaleString()}) לא תואמות — מועמד לבדיקה`,
       });
     } else {
       stations.push({
@@ -398,50 +423,153 @@ export async function getClosingDashboard(filters: {
     orderBy: [{ monthStart: 'desc' }, { createdAt: 'desc' }],
   });
 
-  const allResults: { period: (typeof allPeriods)[0]; result: ClosingResult }[] = [];
+  type DashboardEntry = {
+    orderId: string;
+    orderName: string;
+    branchName: string;
+    result: ClosingResult;
+    morningDocNumber: number | null;
+    taxInvoiceNumber: number | null;
+    periodStatus: string;
+  };
+  const allResults: DashboardEntry[] = [];
+
   for (const period of allPeriods) {
     const result = await computeClosingStatus(period.id);
-    allResults.push({ period, result });
+    allResults.push({
+      orderId: period.institutionalOrderId,
+      orderName: period.institutionalOrder?.orderName ?? '',
+      branchName: period.institutionalOrder?.branch?.name ?? '',
+      result,
+      morningDocNumber: period.morningDocNumber,
+      taxInvoiceNumber: period.taxInvoiceNumber,
+      periodStatus: period.status,
+    });
+  }
+
+  if (filters.month) {
+    const [y, m] = filters.month.split('-').map(Number);
+    const mStart = new Date(y, m - 1, 1);
+    const mEnd = new Date(y, m, 1);
+    const coveredOrderIds = new Set(allPeriods.map((p) => p.institutionalOrderId));
+
+    const ordersWithActivity = await prisma.institutionalOrder.findMany({
+      where: {
+        id: { notIn: [...coveredOrderIds] },
+        status: { in: ['active', 'completed'] },
+        cycles: {
+          some: {
+            deletedAt: null,
+            meetings: {
+              some: { scheduledDate: { gte: mStart, lt: mEnd } },
+            },
+          },
+        },
+      },
+      select: {
+        id: true,
+        orderName: true,
+        branch: { select: { name: true } },
+        cycles: {
+          where: { deletedAt: null },
+          select: {
+            id: true,
+            meetings: {
+              where: { scheduledDate: { gte: mStart, lt: mEnd } },
+              select: { id: true, status: true },
+            },
+          },
+        },
+      },
+    });
+
+    for (const order of ordersWithActivity) {
+      const mtgs = order.cycles.flatMap((c) => c.meetings);
+      const comp = mtgs.filter((m) => m.status === 'completed').length;
+      const postCanc = mtgs.filter((m) => m.status === 'postponed' || m.status === 'cancelled').length;
+      const missingResult: ClosingResult = {
+        billingPeriodId: `missing:${order.id}`,
+        closingStatus: 'anomaly',
+        stations: [
+          { key: 'activity', label: 'פעילות אומתה', status: comp > 0 ? 'ok' : 'pending', evidence: comp > 0 ? `${comp} הושלמו, ${postCanc} בוטלו/נדחו` : undefined, explanation: comp === 0 ? `${mtgs.length} מפגשים — אף אחד לא הושלם` : undefined },
+          { key: 'billing', label: 'סכום החיוב אומת', status: 'anomaly', explanation: 'לא נוצרה רשומת חיוב לחודש' },
+          { key: 'document', label: 'מסמך חיוב מקושר', status: 'pending', explanation: 'אין רשומת חיוב' },
+          { key: 'payment', label: 'תשלום אומת והותאם', status: 'pending', explanation: 'אין רשומת חיוב' },
+          { key: 'final_document', label: 'מסמך חשבונאי סופי', status: 'pending', explanation: 'אין רשומת חיוב' },
+        ],
+        summary: {
+          orderName: order.orderName ?? '',
+          monthLabel: filters.month!,
+          cycleCount: order.cycles.length,
+          meetingCount: mtgs.length,
+          completedMeetings: comp,
+          postponedOrCancelled: postCanc,
+          netAmount: 0,
+          grossAmount: 0,
+          paidAmount: 0,
+          outstanding: 0,
+          proformaNumber: null,
+          taxInvoiceNumber: null,
+          bankTransactionCount: 0,
+          bankTransactionTotal: 0,
+        },
+      };
+      allResults.push({
+        orderId: order.id,
+        orderName: order.orderName ?? '',
+        branchName: order.branch?.name ?? '',
+        result: missingResult,
+        morningDocNumber: null,
+        taxInvoiceNumber: null,
+        periodStatus: 'missing',
+      });
+    }
   }
 
   let totalGross = 0;
   let totalPaid = 0;
+  let totalOutstanding = 0;
+  let totalOverpayment = 0;
   let closedCount = 0;
   let pendingCount = 0;
   let anomalyCount = 0;
 
-  for (const { result } of allResults) {
-    totalGross += result.summary.grossAmount;
-    totalPaid += result.summary.paidAmount;
-    if (result.closingStatus === 'closed') closedCount++;
-    else if (result.closingStatus === 'anomaly') anomalyCount++;
+  for (const entry of allResults) {
+    totalGross += entry.result.summary.grossAmount;
+    totalPaid += entry.result.summary.paidAmount;
+    const periodOutstanding = entry.result.summary.outstanding;
+    if (periodOutstanding > 0) totalOutstanding += periodOutstanding;
+    const overpay = entry.result.summary.paidAmount - entry.result.summary.grossAmount;
+    if (overpay > 0.01) totalOverpayment += overpay;
+    if (entry.result.closingStatus === 'closed') closedCount++;
+    else if (entry.result.closingStatus === 'anomaly') anomalyCount++;
     else pendingCount++;
   }
 
   const filtered = filters.status
-    ? allResults.filter(({ result }) => result.closingStatus === filters.status)
+    ? allResults.filter((entry) => entry.result.closingStatus === filters.status)
     : allResults;
   const totalFiltered = filtered.length;
 
   const start = (page - 1) * pageSize;
   const pageResults = filtered.slice(start, start + pageSize);
 
-  const rows: DashboardRow[] = pageResults.map(({ period, result }) => ({
-    billingPeriodId: period.id,
-    orderName: period.institutionalOrder?.orderName ?? '',
-    branchName: period.institutionalOrder?.branch?.name ?? '',
-    monthStart: monthLabel(period.monthStart),
-    status: period.status,
-    closingStatus: result.closingStatus,
-    cycleCount: result.summary.cycleCount,
-    completedMeetings: result.summary.completedMeetings,
-    netAmount: result.summary.netAmount,
-    grossAmount: result.summary.grossAmount,
-    paidAmount: result.summary.paidAmount,
-    outstanding: result.summary.outstanding,
-    proformaNumber: period.morningDocNumber,
-    taxInvoiceNumber: period.taxInvoiceNumber,
-    stations: result.stations,
+  const rows: DashboardRow[] = pageResults.map((entry) => ({
+    billingPeriodId: entry.result.billingPeriodId,
+    orderName: entry.orderName,
+    branchName: entry.branchName,
+    monthStart: entry.result.summary.monthLabel,
+    status: entry.periodStatus,
+    closingStatus: entry.result.closingStatus,
+    cycleCount: entry.result.summary.cycleCount,
+    completedMeetings: entry.result.summary.completedMeetings,
+    netAmount: entry.result.summary.netAmount,
+    grossAmount: entry.result.summary.grossAmount,
+    paidAmount: entry.result.summary.paidAmount,
+    outstanding: entry.result.summary.outstanding,
+    proformaNumber: entry.morningDocNumber,
+    taxInvoiceNumber: entry.taxInvoiceNumber,
+    stations: entry.result.stations,
   }));
 
   const unmatchedWhere: Prisma.BankTransactionWhereInput = {
@@ -461,14 +589,15 @@ export async function getClosingDashboard(filters: {
     summary: {
       totalGross: round2(totalGross),
       totalPaid: round2(totalPaid),
-      totalOutstanding: round2(totalGross - totalPaid),
+      totalOutstanding: round2(totalOutstanding),
+      totalOverpayment: round2(totalOverpayment),
       unmatchedCredits,
       closedCount,
       pendingCount,
       anomalyCount,
-      totalCount: allPeriods.length,
+      totalCount: allResults.length,
     },
-    total: allPeriods.length,
+    total: allResults.length,
     totalFiltered,
     page,
     pageSize,

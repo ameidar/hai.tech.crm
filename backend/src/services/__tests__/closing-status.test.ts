@@ -8,16 +8,17 @@ const prismaMock = vi.hoisted(() => ({
   cycle: { findMany: vi.fn() },
   meeting: { findMany: vi.fn() },
   bankTransaction: { findMany: vi.fn(), count: vi.fn() },
+  institutionalOrder: { findMany: vi.fn() },
 }));
 
 vi.mock('../../utils/prisma.js', () => ({ prisma: prismaMock }));
 vi.mock('../billing.js', () => ({
   billingPeriodChargedGross: vi.fn((p: any) => {
     const net = Number(p.totalAmount ?? 0);
-    return Math.round(net * 1.17 * 100) / 100;
+    return Math.round(net * 1.18 * 100) / 100;
   }),
   billingPeriodOutstandingGross: vi.fn((p: any) => {
-    const gross = Math.round(Number(p.totalAmount ?? 0) * 1.17 * 100) / 100;
+    const gross = Math.round(Number(p.totalAmount ?? 0) * 1.18 * 100) / 100;
     return Math.max(0, Math.round((gross - Number(p.paidAmount ?? 0)) * 100) / 100);
   }),
 }));
@@ -29,7 +30,7 @@ function makePeriod(overrides: Record<string, any> = {}) {
     id: 'period-1',
     monthStart: new Date('2026-11-01'),
     institutionalOrderId: 'order-1',
-    totalAmount: 3589.74,
+    totalAmount: 3559.32,
     paidAmount: 4200,
     status: 'issued',
     morningDocId: 'doc-abc',
@@ -40,12 +41,8 @@ function makePeriod(overrides: Record<string, any> = {}) {
     paymentStatus: 'paid',
     proformaSnapshot: null,
     institutionalOrder: { id: 'order-1', orderName: 'קדם ערד', pricePerMeeting: 350, billingMode: 'per_meeting' },
-    lines: [
-      { total: 3589.74, sortOrder: 1 },
-    ],
-    payments: [
-      { id: 'pay-1', amount: 4200, morningReceiptId: null, morningReceiptNumber: null },
-    ],
+    lines: [{ total: 3559.32, sortOrder: 1 }],
+    payments: [{ id: 'pay-1', amount: 4200, morningReceiptId: null, morningReceiptNumber: null }],
     ...overrides,
   };
 }
@@ -68,11 +65,9 @@ function setupDefaults(period: any, meetings: any[] = setupMeetings(12, 3), bank
 beforeEach(() => vi.clearAllMocks());
 
 describe('computeClosingStatus', () => {
-  it('green record — Kedem Ered November: 12 completed + 3 postponed, ₪4,200 paid, 320 doc, bank verified', async () => {
-    const period = makePeriod({
-      payments: [{ id: 'pay-1', amount: 4200, morningReceiptId: null, morningReceiptNumber: null }],
-    });
-    const bankTxs = [{ id: 'bt-1', amount: 4200, counterpartyName: 'קדם ערד', valueDate: new Date('2026-11-15'), bookingStatus: 'booked' }];
+  it('green record — Kedem Ered November: 12 completed + 3 postponed, ₪4,200 paid, 320, bank credit verified', async () => {
+    const period = makePeriod();
+    const bankTxs = [{ id: 'bt-1', amount: 4200, counterpartyName: 'קדם ערד', valueDate: new Date('2026-11-15'), bookingStatus: 'booked', type: 'credit' }];
     setupDefaults(period, setupMeetings(12, 3), bankTxs);
 
     const result = await computeClosingStatus('period-1');
@@ -83,11 +78,12 @@ describe('computeClosingStatus', () => {
     expect(result.summary.completedMeetings).toBe(12);
     expect(result.summary.postponedOrCancelled).toBe(3);
     expect(result.summary.paidAmount).toBe(4200);
+    expect(result.summary.grossAmount).toBeCloseTo(3559.32 * 1.18, 0);
   });
 
   it('station 3: issued without morningDocId → pending (not ok)', async () => {
-    const period = makePeriod({ status: 'issued', morningDocId: null, morningDocNumber: null });
-    const bankTxs = [{ id: 'bt-1', amount: 4200, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked' }];
+    const period = makePeriod({ morningDocId: null, morningDocNumber: null });
+    const bankTxs = [{ id: 'bt-1', amount: 4200, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked', type: 'credit' }];
     setupDefaults(period, setupMeetings(12, 3), bankTxs);
 
     const result = await computeClosingStatus('period-1');
@@ -108,9 +104,20 @@ describe('computeClosingStatus', () => {
     expect(payStation!.explanation).toContain('אין תנועות בנק');
   });
 
-  it('station 4: paidAmount matches but bank total differs → pending (candidate for review)', async () => {
+  it('station 4: bank debit transaction is not counted as payment evidence', async () => {
     const period = makePeriod();
-    const bankTxs = [{ id: 'bt-1', amount: 3840, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked' }];
+    const bankTxs = [{ id: 'bt-1', amount: 4200, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked', type: 'debt' }];
+    setupDefaults(period, setupMeetings(12, 3), bankTxs);
+
+    const result = await computeClosingStatus('period-1');
+    const payStation = result.stations.find((s) => s.key === 'payment');
+
+    expect(payStation!.status).not.toBe('ok');
+  });
+
+  it('station 4: paidAmount matches but bank credit total differs → pending (candidate for review)', async () => {
+    const period = makePeriod();
+    const bankTxs = [{ id: 'bt-1', amount: 3840, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked', type: 'credit' }];
     setupDefaults(period, setupMeetings(12, 3), bankTxs);
 
     const result = await computeClosingStatus('period-1');
@@ -142,7 +149,7 @@ describe('computeClosingStatus', () => {
       taxInvoiceType: 305,
       payments: [{ id: 'pay-1', amount: 4200, morningReceiptId: null, morningReceiptNumber: null }],
     });
-    const bankTxs = [{ id: 'bt-1', amount: 4200, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked' }];
+    const bankTxs = [{ id: 'bt-1', amount: 4200, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked', type: 'credit' }];
     setupDefaults(period, setupMeetings(12, 3), bankTxs);
 
     const result = await computeClosingStatus('period-1');
@@ -158,7 +165,7 @@ describe('computeClosingStatus', () => {
       taxInvoiceType: 305,
       payments: [{ id: 'pay-1', amount: 4200, morningReceiptId: 'rcpt-1', morningReceiptNumber: 70001 }],
     });
-    const bankTxs = [{ id: 'bt-1', amount: 4200, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked' }];
+    const bankTxs = [{ id: 'bt-1', amount: 4200, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked', type: 'credit' }];
     setupDefaults(period, setupMeetings(12, 3), bankTxs);
 
     const result = await computeClosingStatus('period-1');
@@ -194,6 +201,31 @@ describe('computeClosingStatus', () => {
     expect(billingStation!.status).toBe('pending');
     expect(billingStation!.explanation).toContain('טיוטה');
   });
+
+  it('station 2: billing with zero completed meetings → pending (severe mismatch)', async () => {
+    const period = makePeriod({
+      totalAmount: 5000,
+      lines: [{ total: 5000, sortOrder: 1 }],
+    });
+    setupDefaults(period, setupMeetings(0, 0), []);
+
+    const result = await computeClosingStatus('period-1');
+    const billingStation = result.stations.find((s) => s.key === 'billing');
+
+    expect(billingStation!.status).toBe('pending');
+    expect(billingStation!.explanation).toContain('פער חמור');
+  });
+
+  it('station 2: moderate activity gap shown in evidence but still ok', async () => {
+    const period = makePeriod();
+    setupDefaults(period, setupMeetings(12, 3), []);
+
+    const result = await computeClosingStatus('period-1');
+    const billingStation = result.stations.find((s) => s.key === 'billing');
+
+    expect(billingStation!.status).toBe('ok');
+    expect(billingStation!.evidence).toContain('פעילות');
+  });
 });
 
 describe('getClosingDashboard', () => {
@@ -205,7 +237,7 @@ describe('getClosingDashboard', () => {
         monthStart: new Date('2026-11-01'),
         institutionalOrderId: `order-${i}`,
         totalAmount: 1000,
-        paidAmount: 1170,
+        paidAmount: 1180,
         status: 'issued',
         morningDocId: `doc-${i}`,
         morningDocNumber: 40000 + i,
@@ -216,20 +248,20 @@ describe('getClosingDashboard', () => {
         proformaSnapshot: null,
         institutionalOrder: { orderName: `Order ${i}`, branch: { name: `Branch ${i}` } },
         lines: [{ total: 1000, sortOrder: 1 }],
-        payments: [{ id: `pay-${i}`, amount: 1170, morningReceiptId: null, morningReceiptNumber: null }],
+        payments: [{ id: `pay-${i}`, amount: 1180, morningReceiptId: null, morningReceiptNumber: null }],
       });
     }
     prismaMock.billingPeriod.findMany.mockResolvedValue(periods);
-
     prismaMock.billingPeriod.findUnique.mockImplementation(async ({ where }: any) => {
       return periods.find((p) => p.id === where.id) ?? null;
     });
     prismaMock.cycle.findMany.mockResolvedValue([{ id: 'c1', name: 'Cycle 1' }]);
     prismaMock.meeting.findMany.mockResolvedValue(setupMeetings(5, 0));
     prismaMock.bankTransaction.findMany.mockResolvedValue([
-      { id: 'bt-1', amount: 1170, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked' },
+      { id: 'bt-1', amount: 1180, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked', type: 'credit' },
     ]);
     prismaMock.bankTransaction.count.mockResolvedValue(0);
+    prismaMock.institutionalOrder.findMany.mockResolvedValue([]);
   }
 
   it('summary computed on ALL periods, not just first page', async () => {
@@ -245,6 +277,75 @@ describe('getClosingDashboard', () => {
     expect(result.pageSize).toBe(10);
   });
 
+  it('outstanding per-period: overpayment does not offset other debts', async () => {
+    const periods = [
+      {
+        id: 'period-a', monthStart: new Date('2026-11-01'), institutionalOrderId: 'order-a',
+        totalAmount: 1000, paidAmount: 1400, status: 'issued',
+        morningDocId: 'doc-a', morningDocNumber: 1001,
+        taxInvoiceId: 'inv-a', taxInvoiceNumber: 2001, taxInvoiceType: 320,
+        paymentStatus: 'paid', proformaSnapshot: null,
+        institutionalOrder: { id: 'order-a', orderName: 'A', pricePerMeeting: 200, billingMode: 'per_meeting', branch: { name: 'B' } },
+        lines: [{ total: 1000, sortOrder: 1 }],
+        payments: [{ id: 'pay-a', amount: 1400, morningReceiptId: null, morningReceiptNumber: null }],
+      },
+      {
+        id: 'period-b', monthStart: new Date('2026-11-01'), institutionalOrderId: 'order-b',
+        totalAmount: 1000, paidAmount: 800, status: 'issued',
+        morningDocId: 'doc-b', morningDocNumber: 1002,
+        taxInvoiceId: 'inv-b', taxInvoiceNumber: 2002, taxInvoiceType: 320,
+        paymentStatus: 'partial', proformaSnapshot: null,
+        institutionalOrder: { id: 'order-b', orderName: 'B', pricePerMeeting: 200, billingMode: 'per_meeting', branch: { name: 'B' } },
+        lines: [{ total: 1000, sortOrder: 1 }],
+        payments: [{ id: 'pay-b', amount: 800, morningReceiptId: null, morningReceiptNumber: null }],
+      },
+    ];
+    prismaMock.billingPeriod.findMany.mockResolvedValue(periods);
+    prismaMock.billingPeriod.findUnique.mockImplementation(async ({ where }: any) => {
+      return periods.find((p) => p.id === where.id) ?? null;
+    });
+    prismaMock.cycle.findMany.mockResolvedValue([{ id: 'c1', name: 'Cycle 1' }]);
+    prismaMock.meeting.findMany.mockResolvedValue(setupMeetings(5, 0));
+    prismaMock.bankTransaction.findMany.mockResolvedValue([]);
+    prismaMock.bankTransaction.count.mockResolvedValue(0);
+    prismaMock.institutionalOrder.findMany.mockResolvedValue([]);
+
+    const result = await getClosingDashboard({ month: '2026-11' });
+
+    expect(result.summary.totalOutstanding).toBeGreaterThan(0);
+    expect(result.summary.totalOverpayment).toBeGreaterThan(0);
+    expect(result.summary.totalOutstanding).not.toBe(
+      result.summary.totalGross - result.summary.totalPaid,
+    );
+  });
+
+  it('missing billing period: order with activity but no period appears as anomaly', async () => {
+    prismaMock.billingPeriod.findMany.mockResolvedValue([]);
+    prismaMock.institutionalOrder.findMany.mockResolvedValue([
+      {
+        id: 'order-orphan',
+        orderName: 'Orphan Order',
+        branch: { name: 'Orphan Branch' },
+        cycles: [{
+          id: 'c-orphan',
+          meetings: [
+            { id: 'm-1', status: 'completed' },
+            { id: 'm-2', status: 'completed' },
+          ],
+        }],
+      },
+    ]);
+    prismaMock.bankTransaction.count.mockResolvedValue(0);
+
+    const result = await getClosingDashboard({ month: '2026-11' });
+
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0].closingStatus).toBe('anomaly');
+    expect(result.rows[0].billingPeriodId).toContain('missing:');
+    expect(result.rows[0].orderName).toBe('Orphan Order');
+    expect(result.summary.anomalyCount).toBe(1);
+  });
+
   it('status filter applied before pagination — correct totalFiltered', async () => {
     const periods: any[] = [];
     for (let i = 0; i < 5; i++) {
@@ -253,7 +354,7 @@ describe('getClosingDashboard', () => {
         monthStart: new Date('2026-11-01'),
         institutionalOrderId: `order-${i}`,
         totalAmount: 1000,
-        paidAmount: i < 2 ? 1170 : 0,
+        paidAmount: i < 2 ? 1180 : 0,
         status: 'issued',
         morningDocId: i < 2 ? `doc-${i}` : null,
         morningDocNumber: i < 2 ? 40000 + i : null,
@@ -265,7 +366,7 @@ describe('getClosingDashboard', () => {
         institutionalOrder: { orderName: `Order ${i}`, branch: { name: `Branch ${i}` } },
         lines: i < 2 ? [{ total: 1000, sortOrder: 1 }] : [],
         payments: i < 2
-          ? [{ id: `pay-${i}`, amount: 1170, morningReceiptId: null, morningReceiptNumber: null }]
+          ? [{ id: `pay-${i}`, amount: 1180, morningReceiptId: null, morningReceiptNumber: null }]
           : [],
       });
     }
@@ -276,9 +377,10 @@ describe('getClosingDashboard', () => {
     prismaMock.cycle.findMany.mockResolvedValue([{ id: 'c1', name: 'Cycle 1' }]);
     prismaMock.meeting.findMany.mockResolvedValue(setupMeetings(5, 0));
     prismaMock.bankTransaction.findMany.mockResolvedValue([
-      { id: 'bt-1', amount: 1170, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked' },
+      { id: 'bt-1', amount: 1180, counterpartyName: 'test', valueDate: new Date(), bookingStatus: 'booked', type: 'credit' },
     ]);
     prismaMock.bankTransaction.count.mockResolvedValue(0);
+    prismaMock.institutionalOrder.findMany.mockResolvedValue([]);
 
     const result = await getClosingDashboard({ month: '2026-11', status: 'pending' });
 

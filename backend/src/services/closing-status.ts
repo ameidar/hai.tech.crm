@@ -78,7 +78,9 @@ export async function computeClosingStatus(billingPeriodId: string): Promise<Clo
     include: {
       institutionalOrder: { select: { id: true, orderName: true, pricePerMeeting: true, billingMode: true } },
       lines: { orderBy: { sortOrder: 'asc' } },
-      payments: true,
+      payments: {
+        select: { id: true, amount: true, morningReceiptId: true, morningReceiptNumber: true },
+      },
     },
   });
   if (!period) throw new Error('Billing period not found');
@@ -107,7 +109,7 @@ export async function computeClosingStatus(billingPeriodId: string): Promise<Clo
 
   const bankTxs = await prisma.bankTransaction.findMany({
     where: { billingPeriodId },
-    select: { id: true, amount: true, counterpartyName: true, valueDate: true },
+    select: { id: true, amount: true, counterpartyName: true, valueDate: true, bookingStatus: true },
   });
 
   const netAmount = round2(Number(period.totalAmount ?? 0));
@@ -145,33 +147,54 @@ export async function computeClosingStatus(billingPeriodId: string): Promise<Clo
     });
   }
 
-  // Station 2: Billing amount verified
+  // Station 2: Billing amount verified — lines exist, sum is consistent, and period is issued
   const lineTotal = round2(period.lines.reduce((s, l) => s + Number(l.total), 0));
   const amountMatches = Math.abs(lineTotal - netAmount) < 0.02;
-  if (period.lines.length > 0 && amountMatches && netAmount > 0) {
-    stations.push({
-      key: 'billing',
-      label: 'סכום החיוב אומת',
-      status: 'ok',
-      evidence: `₪${netAmount.toLocaleString()} נטו (₪${grossAmount.toLocaleString()} כולל מע״מ), ${period.lines.length} שורות`,
-    });
-  } else if (period.lines.length === 0) {
+  if (period.lines.length === 0) {
     stations.push({
       key: 'billing',
       label: 'סכום החיוב אומת',
       status: 'pending',
       explanation: 'אין שורות חיוב ברשומה',
     });
-  } else {
+  } else if (!amountMatches) {
     stations.push({
       key: 'billing',
       label: 'סכום החיוב אומת',
       status: 'anomaly',
       explanation: `סכום השורות (₪${lineTotal}) לא תואם לסכום הרשומה (₪${netAmount})`,
     });
+  } else if (period.status === 'draft') {
+    stations.push({
+      key: 'billing',
+      label: 'סכום החיוב אומת',
+      status: 'pending',
+      explanation: `טיוטה — החיוב טרם אושר/הונפק (₪${netAmount.toLocaleString()} נטו)`,
+    });
+  } else if (period.status === 'cancelled') {
+    stations.push({
+      key: 'billing',
+      label: 'סכום החיוב אומת',
+      status: 'anomaly',
+      explanation: 'תקופת החיוב בוטלה',
+    });
+  } else if (netAmount > 0) {
+    stations.push({
+      key: 'billing',
+      label: 'סכום החיוב אומת',
+      status: 'ok',
+      evidence: `₪${netAmount.toLocaleString()} נטו (₪${grossAmount.toLocaleString()} כולל מע״מ), ${period.lines.length} שורות — הונפק`,
+    });
+  } else {
+    stations.push({
+      key: 'billing',
+      label: 'סכום החיוב אומת',
+      status: 'pending',
+      explanation: 'סכום החיוב אפס',
+    });
   }
 
-  // Station 3: Billing document linked
+  // Station 3: Billing document linked — require both Morning doc id AND number
   if (period.morningDocId && period.morningDocNumber) {
     stations.push({
       key: 'document',
@@ -179,36 +202,37 @@ export async function computeClosingStatus(billingPeriodId: string): Promise<Clo
       status: 'ok',
       evidence: `חשבון עסקה ${period.morningDocNumber}`,
     });
-  } else if (period.status === 'issued') {
-    stations.push({
-      key: 'document',
-      label: 'מסמך חיוב מקושר',
-      status: 'ok',
-      evidence: `סטטוס issued, מסמך ${period.morningDocNumber ?? 'ידני'}`,
-    });
   } else {
     stations.push({
       key: 'document',
       label: 'מסמך חיוב מקושר',
       status: 'pending',
-      explanation: 'לא קושר חשבון עסקה',
+      explanation: period.morningDocId
+        ? 'מזהה מסמך קיים אך חסר מספר מסמך'
+        : 'לא קושר חשבון עסקה',
     });
   }
 
-  // Station 4: Payment verified and matched
-  if (paidAmount > 0 && Math.abs(paidAmount - grossAmount) < 1) {
-    stations.push({
-      key: 'payment',
-      label: 'תשלום אומת והותאם',
-      status: 'ok',
-      evidence: `₪${paidAmount.toLocaleString()} התקבלו${bankTxs.length > 0 ? `, ${bankTxs.length} תנועות בנק מקושרות` : ''}`,
-    });
-  } else if (paidAmount > 0 && paidAmount < grossAmount) {
+  // Station 4: Payment verified and matched — require evidence, bank verification, no double counting
+  const payments = period.payments ?? [];
+  const paymentSum = round2(payments.reduce((s, p) => s + Number(p.amount), 0));
+  const hasBankTxs = bankTxs.length > 0;
+  const bankBooked = bankTxs.filter((t) => t.bookingStatus === 'booked');
+  const bankBookedTotal = round2(bankBooked.reduce((s, t) => s + Number(t.amount), 0));
+
+  if (payments.length === 0 && !hasBankTxs) {
     stations.push({
       key: 'payment',
       label: 'תשלום אומת והותאם',
       status: 'pending',
-      explanation: `תשלום חלקי: ₪${paidAmount.toLocaleString()} מתוך ₪${grossAmount.toLocaleString()}, יתרה ₪${outstanding.toLocaleString()}`,
+      explanation: 'לא נרשם תשלום',
+    });
+  } else if (payments.length > 0 && Math.abs(paymentSum - paidAmount) > 1) {
+    stations.push({
+      key: 'payment',
+      label: 'תשלום אומת והותאם',
+      status: 'anomaly',
+      explanation: `סכום רשומות תשלום (₪${paymentSum.toLocaleString()}) לא תואם paidAmount (₪${paidAmount.toLocaleString()}) — ספירה כפולה?`,
     });
   } else if (paidAmount > grossAmount + 1) {
     stations.push({
@@ -217,12 +241,42 @@ export async function computeClosingStatus(billingPeriodId: string): Promise<Clo
       status: 'anomaly',
       explanation: `תשלום עודף: ₪${paidAmount.toLocaleString()} מתוך ₪${grossAmount.toLocaleString()}`,
     });
-  } else if (bankTxs.length > 0 && paidAmount === 0) {
+  } else if (Math.abs(paidAmount - grossAmount) < 1 && payments.length > 0) {
+    if (hasBankTxs && Math.abs(bankBookedTotal - paidAmount) < 1) {
+      stations.push({
+        key: 'payment',
+        label: 'תשלום אומת והותאם',
+        status: 'ok',
+        evidence: `₪${paidAmount.toLocaleString()} שולמו, ${bankBooked.length} תנועות בנק מאומתות`,
+      });
+    } else if (hasBankTxs) {
+      stations.push({
+        key: 'payment',
+        label: 'תשלום אומת והותאם',
+        status: 'pending',
+        explanation: `₪${paidAmount.toLocaleString()} שולמו אך תנועות בנק (₪${bankBookedTotal.toLocaleString()}) לא תואמות — מועמד לבדיקה`,
+      });
+    } else {
+      stations.push({
+        key: 'payment',
+        label: 'תשלום אומת והותאם',
+        status: 'pending',
+        explanation: `₪${paidAmount.toLocaleString()} שולמו אך אין תנועות בנק מקושרות`,
+      });
+    }
+  } else if (paidAmount > 0 && paidAmount < grossAmount) {
     stations.push({
       key: 'payment',
       label: 'תשלום אומת והותאם',
       status: 'pending',
-      explanation: `${bankTxs.length} תנועות מקושרות (₪${bankTotal.toLocaleString()}) אך לא נרשם תשלום`,
+      explanation: `תשלום חלקי: ₪${paidAmount.toLocaleString()} מתוך ₪${grossAmount.toLocaleString()}, יתרה ₪${outstanding.toLocaleString()}`,
+    });
+  } else if (hasBankTxs && paidAmount === 0) {
+    stations.push({
+      key: 'payment',
+      label: 'תשלום אומת והותאם',
+      status: 'pending',
+      explanation: `${bankTxs.length} תנועות מקושרות (₪${bankTotal.toLocaleString()}) אך לא נרשם תשלום — לא להתאים ללא אימות`,
     });
   } else {
     stations.push({
@@ -233,27 +287,46 @@ export async function computeClosingStatus(billingPeriodId: string): Promise<Clo
     });
   }
 
-  // Station 5: Final accounting document
+  // Station 5: Final accounting document — 320 self-contained, 305 needs receipt
+  const hasReceipt = payments.some((p) => p.morningReceiptId && p.morningReceiptNumber);
   if (period.taxInvoiceId && period.taxInvoiceNumber) {
-    const typeLabel = period.taxInvoiceType === 320 ? 'חשבונית מס-קבלה' : period.taxInvoiceType === 305 ? 'חשבונית מס' : 'מסמך חשבונאי';
-    stations.push({
-      key: 'final_document',
-      label: 'מסמך חשבונאי סופי',
-      status: 'ok',
-      evidence: `${typeLabel} ${period.taxInvoiceNumber}`,
-    });
-  } else if (period.taxInvoiceType === 305 && !period.payments?.length) {
-    stations.push({
-      key: 'final_document',
-      label: 'מסמך חשבונאי סופי',
-      status: 'pending',
-      explanation: 'חשבונית מס 305 קיימת, ממתין לקבלה',
-    });
+    if (period.taxInvoiceType === 320) {
+      stations.push({
+        key: 'final_document',
+        label: 'מסמך חשבונאי סופי',
+        status: 'ok',
+        evidence: `חשבונית מס-קבלה ${period.taxInvoiceNumber}`,
+      });
+    } else if (period.taxInvoiceType === 305) {
+      if (hasReceipt) {
+        const receipt = payments.find((p) => p.morningReceiptId && p.morningReceiptNumber)!;
+        stations.push({
+          key: 'final_document',
+          label: 'מסמך חשבונאי סופי',
+          status: 'ok',
+          evidence: `חשבונית מס ${period.taxInvoiceNumber} + קבלה ${receipt.morningReceiptNumber}`,
+        });
+      } else {
+        stations.push({
+          key: 'final_document',
+          label: 'מסמך חשבונאי סופי',
+          status: 'pending',
+          explanation: `חשבונית מס 305 (${period.taxInvoiceNumber}) — ממתין לקבלה נפרדת`,
+        });
+      }
+    } else {
+      stations.push({
+        key: 'final_document',
+        label: 'מסמך חשבונאי סופי',
+        status: 'pending',
+        explanation: `סוג מסמך לא מזוהה (${period.taxInvoiceType}) — ${period.taxInvoiceNumber}`,
+      });
+    }
   } else {
     stations.push({
       key: 'final_document',
       label: 'מסמך חשבונאי סופי',
-      status: period.paymentStatus === 'paid' ? 'pending' : 'pending',
+      status: 'pending',
       explanation: 'לא קושר מסמך חשבונאי סופי',
     });
   }
@@ -291,7 +364,14 @@ export async function getClosingDashboard(filters: {
   status?: ClosingStatus;
   page?: number;
   pageSize?: number;
-}): Promise<{ rows: DashboardRow[]; summary: DashboardSummary; total: number }> {
+}): Promise<{
+  rows: DashboardRow[];
+  summary: DashboardSummary;
+  total: number;
+  totalFiltered: number;
+  page: number;
+  pageSize: number;
+}> {
   const page = filters.page ?? 1;
   const pageSize = Math.min(filters.pageSize ?? 50, 200);
 
@@ -305,68 +385,76 @@ export async function getClosingDashboard(filters: {
     where.institutionalOrderId = filters.institutionalOrderId;
   }
 
-  const [periods, total] = await Promise.all([
-    prisma.billingPeriod.findMany({
-      where,
-      include: {
-        institutionalOrder: {
-          select: {
-            orderName: true,
-            branch: { select: { name: true } },
-          },
+  const allPeriods = await prisma.billingPeriod.findMany({
+    where,
+    include: {
+      institutionalOrder: {
+        select: {
+          orderName: true,
+          branch: { select: { name: true } },
         },
-        lines: { select: { total: true } },
-        payments: { select: { amount: true } },
       },
-      orderBy: [{ monthStart: 'desc' }, { createdAt: 'desc' }],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    }),
-    prisma.billingPeriod.count({ where }),
-  ]);
+    },
+    orderBy: [{ monthStart: 'desc' }, { createdAt: 'desc' }],
+  });
 
-  const rows: DashboardRow[] = [];
+  const allResults: { period: (typeof allPeriods)[0]; result: ClosingResult }[] = [];
+  for (const period of allPeriods) {
+    const result = await computeClosingStatus(period.id);
+    allResults.push({ period, result });
+  }
+
   let totalGross = 0;
   let totalPaid = 0;
   let closedCount = 0;
   let pendingCount = 0;
   let anomalyCount = 0;
 
-  for (const period of periods) {
-    const result = await computeClosingStatus(period.id);
-    const gross = result.summary.grossAmount;
-    const paid = result.summary.paidAmount;
-
-    totalGross += gross;
-    totalPaid += paid;
+  for (const { result } of allResults) {
+    totalGross += result.summary.grossAmount;
+    totalPaid += result.summary.paidAmount;
     if (result.closingStatus === 'closed') closedCount++;
     else if (result.closingStatus === 'anomaly') anomalyCount++;
     else pendingCount++;
-
-    if (filters.status && result.closingStatus !== filters.status) continue;
-
-    rows.push({
-      billingPeriodId: period.id,
-      orderName: period.institutionalOrder?.orderName ?? '',
-      branchName: period.institutionalOrder?.branch?.name ?? '',
-      monthStart: monthLabel(period.monthStart),
-      status: period.status,
-      closingStatus: result.closingStatus,
-      cycleCount: result.summary.cycleCount,
-      completedMeetings: result.summary.completedMeetings,
-      netAmount: result.summary.netAmount,
-      grossAmount: gross,
-      paidAmount: paid,
-      outstanding: result.summary.outstanding,
-      proformaNumber: period.morningDocNumber,
-      taxInvoiceNumber: period.taxInvoiceNumber,
-      stations: result.stations,
-    });
   }
 
-  const unmatchedCredits = await prisma.bankTransaction.count({
-    where: { type: 'credit', billingPeriodId: null },
-  });
+  const filtered = filters.status
+    ? allResults.filter(({ result }) => result.closingStatus === filters.status)
+    : allResults;
+  const totalFiltered = filtered.length;
+
+  const start = (page - 1) * pageSize;
+  const pageResults = filtered.slice(start, start + pageSize);
+
+  const rows: DashboardRow[] = pageResults.map(({ period, result }) => ({
+    billingPeriodId: period.id,
+    orderName: period.institutionalOrder?.orderName ?? '',
+    branchName: period.institutionalOrder?.branch?.name ?? '',
+    monthStart: monthLabel(period.monthStart),
+    status: period.status,
+    closingStatus: result.closingStatus,
+    cycleCount: result.summary.cycleCount,
+    completedMeetings: result.summary.completedMeetings,
+    netAmount: result.summary.netAmount,
+    grossAmount: result.summary.grossAmount,
+    paidAmount: result.summary.paidAmount,
+    outstanding: result.summary.outstanding,
+    proformaNumber: period.morningDocNumber,
+    taxInvoiceNumber: period.taxInvoiceNumber,
+    stations: result.stations,
+  }));
+
+  const unmatchedWhere: Prisma.BankTransactionWhereInput = {
+    type: 'credit',
+    billingPeriodId: null,
+  };
+  if (filters.month) {
+    const [y, m] = filters.month.split('-').map(Number);
+    const monthStart = new Date(y, m - 1, 1);
+    const monthEnd = new Date(y, m, 1);
+    unmatchedWhere.valueDate = { gte: monthStart, lt: monthEnd };
+  }
+  const unmatchedCredits = await prisma.bankTransaction.count({ where: unmatchedWhere });
 
   return {
     rows,
@@ -378,8 +466,11 @@ export async function getClosingDashboard(filters: {
       closedCount,
       pendingCount,
       anomalyCount,
-      totalCount: total,
+      totalCount: allPeriods.length,
     },
-    total,
+    total: allPeriods.length,
+    totalFiltered,
+    page,
+    pageSize,
   };
 }

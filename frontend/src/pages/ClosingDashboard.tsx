@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshCcw, AlertCircle, CheckCircle2, Clock, AlertTriangle, ChevronDown, ChevronLeft } from 'lucide-react';
 import { api } from '../api/client';
@@ -77,14 +77,21 @@ export default function ClosingDashboard() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalFiltered, setTotalFiltered] = useState(0);
+  const [pageSize] = useState(50);
 
   const [month, setMonth] = useState(defaultMonth());
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
 
   useEffect(() => {
-    load();
+    setPage(1);
   }, [month, statusFilter]);
+
+  useEffect(() => {
+    load();
+  }, [month, statusFilter, page]);
 
   async function load() {
     try {
@@ -93,16 +100,21 @@ export default function ClosingDashboard() {
       const params = new URLSearchParams();
       if (month) params.set('month', month);
       if (statusFilter) params.set('status', statusFilter);
+      params.set('page', String(page));
+      params.set('pageSize', String(pageSize));
       const { data } = await api.get(`/v1/closing-dashboard?${params}`);
       const payload = data.data ?? data;
       setRows(payload.rows ?? []);
       setSummary(payload.summary ?? null);
+      setTotalFiltered(payload.totalFiltered ?? payload.total ?? 0);
     } catch (e: any) {
       setError(e?.response?.data?.message || e.message || 'שגיאה בטעינת נתונים');
     } finally {
       setLoading(false);
     }
   }
+
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
 
   const toggleRow = (id: string) => setExpandedRow(expandedRow === id ? null : id);
 
@@ -244,6 +256,29 @@ export default function ClosingDashboard() {
               })}
             </tbody>
           </table>
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between px-4 py-3 border-t bg-gray-50 text-sm">
+              <span className="text-gray-600">
+                עמוד {page} מתוך {totalPages} ({totalFiltered} תיקים)
+              </span>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page <= 1}
+                  className="px-3 py-1 rounded border bg-white hover:bg-gray-100 disabled:opacity-40"
+                >
+                  הקודם
+                </button>
+                <button
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page >= totalPages}
+                  className="px-3 py-1 rounded border bg-white hover:bg-gray-100 disabled:opacity-40"
+                >
+                  הבא
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

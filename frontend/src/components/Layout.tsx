@@ -43,6 +43,7 @@ import {
   Activity,
   ClipboardList,
   Landmark,
+  ShieldCheck,
 } from 'lucide-react';
 
 // Admin/Manager navigation — grouped
@@ -69,6 +70,7 @@ const adminNavGroups = [
       { path: '/billing', icon: CreditCard, label: 'חשבונות חודשיים', testId: 'nav-billing' },
       { path: '/company-expenses', icon: Banknote, label: 'הוצאות החברה', testId: 'nav-company-expenses', adminOnly: true },
       { path: '/open-banking', icon: Landmark, label: 'בנקאות פתוחה', testId: 'nav-open-banking' },
+      { path: '/closing-dashboard', icon: ShieldCheck, label: 'בקרת סגירה חודשית', testId: 'nav-closing-dashboard' },
       { path: '/tasks', icon: ListTodo, label: 'משימות תפעול', testId: 'nav-tasks' },
     ],
   },

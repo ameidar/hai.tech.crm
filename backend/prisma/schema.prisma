@@ -914,6 +914,7 @@ model BillingPeriod {
   lines              BillingPeriodLine[]
   meetings           BillingPeriodMeeting[]
   payments           BillingPayment[]
+  bankTransactions   BankTransaction[]
 
   @@unique([institutionalOrderId, monthStart, monthEnd])
   @@index([monthStart])
@@ -2004,4 +2005,61 @@ model PaymentLink {
   @@index([customerId])
   @@index([createdAt(sort: Desc)])
   @@map("payment_links")
+}
+
+// ─── Open Banking (agent-synced from Morning MCP) ───────────────────────────
+
+model BankAccount {
+  id               String   @id @default(uuid())
+  externalId       String   @unique @map("external_id")
+  brand            String
+  currency         String   @default("ILS")
+  iban             String?
+  accountName      String?  @map("account_name")
+  closingBooked    Decimal? @map("closing_booked") @db.Decimal(12, 2)
+  interimAvailable Decimal? @map("interim_available") @db.Decimal(12, 2)
+  forwardAvailable Decimal? @map("forward_available") @db.Decimal(12, 2)
+  creditLimit      Decimal? @map("credit_limit") @db.Decimal(12, 2)
+  balanceDate      DateTime? @map("balance_date") @db.Date
+  lastSyncAt       DateTime? @map("last_sync_at")
+  consentId        String?  @map("consent_id")
+  consentStatus    String?  @map("consent_status")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  transactions BankTransaction[]
+
+  @@map("bank_accounts")
+}
+
+model BankTransaction {
+  id               String   @id @default(uuid())
+  externalId       String   @unique @map("external_id")
+  bankAccountId    String   @map("bank_account_id")
+  amount           Decimal  @db.Decimal(12, 2)
+  type             String
+  currency         String   @default("ILS")
+  bookingStatus    String   @map("booking_status")
+  status           Int      @default(10)
+  classification   Int?     @default(0)
+  valueDate        DateTime @map("value_date") @db.Date
+  bookingDate      DateTime? @map("booking_date") @db.Date
+  description      String?
+  counterpartyName String?  @map("counterparty_name")
+  counterpartyIban String?  @map("counterparty_iban")
+  documentId       String?  @map("document_id")
+  billingPeriodId  String?  @map("billing_period_id")
+  matchConfidence  String?  @map("match_confidence")
+  matchedAt        DateTime? @map("matched_at")
+  matchedById      String?  @map("matched_by_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  bankAccount   BankAccount    @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  billingPeriod BillingPeriod? @relation(fields: [billingPeriodId], references: [id], onDelete: SetNull)
+
+  @@index([valueDate])
+  @@index([documentId])
+  @@index([bankAccountId, valueDate])
+  @@map("bank_transactions")
 }

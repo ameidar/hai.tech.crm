@@ -213,11 +213,11 @@ export default function OpenBanking() {
                         })),
                       )
                     }
-                    disabled={applySuggestions.isLoading}
+                    disabled={applySuggestions.isPending}
                     className="mr-auto flex items-center gap-1.5 bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-sm hover:bg-indigo-700 disabled:opacity-50"
                   >
                     <Zap className="w-4 h-4" />
-                    {applySuggestions.isLoading ? 'מחיל...' : `החל ${reconciliation.data.suggestions.length} התאמות`}
+                    {applySuggestions.isPending ? 'מחיל...' : `החל ${reconciliation.data.suggestions.length} התאמות`}
                   </button>
                 )}
               </div>

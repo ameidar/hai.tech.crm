@@ -24,6 +24,7 @@ import { payingBodiesRouter } from './routes/paying-bodies.js';
 import { botConfigRouter } from './routes/bot-config.js';
 import { tasksRouter } from './routes/tasks.js';
 import { openBankingRouter } from './routes/open-banking.js';
+import { closingDashboardRouter } from './routes/closing-dashboard.js';
 
 /**
  * API v1 Router
@@ -87,6 +88,7 @@ router.use('/paying-bodies', payingBodiesRouter);
 router.use('/bot-config', botConfigRouter);
 router.use('/tasks', tasksRouter);
 router.use('/open-banking', openBankingRouter);
+router.use('/closing-dashboard', closingDashboardRouter);
 
 // =============================================================================
 // Error Handler (must be last)

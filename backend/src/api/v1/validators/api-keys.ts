@@ -41,6 +41,8 @@ export const AVAILABLE_SCOPES = [
   'read:bot_config',        // explicit-only (see EXPLICIT_ONLY_SCOPES)
   'write:bot_config',       // explicit-only
   'read:salary_reports',    // explicit-only
+  'read:open_banking',      // explicit-only
+  'write:open_banking',     // explicit-only
 ] as const;
 
 export type ApiKeyScope = typeof AVAILABLE_SCOPES[number];
@@ -55,6 +57,8 @@ export const EXPLICIT_ONLY_SCOPES: ReadonlySet<string> = new Set([
   'read:bot_config',
   'write:bot_config',
   'read:salary_reports',
+  'read:open_banking',
+  'write:open_banking',
 ]);
 
 /**
